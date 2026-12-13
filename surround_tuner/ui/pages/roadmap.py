@@ -24,19 +24,6 @@ class RoadmapPage(Gtk.Box):
         pass
 
 
-def room_correction_page() -> RoadmapPage:
-    return RoadmapPage(
-        "room", "Room correction", "st-room-symbolic",
-        "Coming next: measure your room with a microphone and correct each speaker automatically.",
-        [
-            "Play a sine sweep on each speaker and record it",
-            "Measure level, distance and frequency response",
-            "Generate correction EQ per speaker",
-            "Average several listening positions",
-        ],
-    )
-
-
 def auto_eq_page() -> RoadmapPage:
     return RoadmapPage(
         "autoeq", "Auto EQ", "st-autoeq-symbolic",
