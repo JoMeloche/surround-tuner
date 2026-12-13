@@ -41,6 +41,8 @@ class EqCurve(Gtk.DrawingArea):
         self.editable = True
         # Extra curves drawn under the main one: (dB array, rgb, label).
         self.background_curves: list[tuple[np.ndarray, tuple, str]] = []
+        # Labels of background curves drawn as a line only, without a fill.
+        self.unfilled_labels: set[str] = set()
         self.offset_db = 0.0
         self.selected: int | None = None
         self.on_changed: Callable[[], None] | None = None
@@ -204,12 +206,13 @@ class EqCurve(Gtk.DrawingArea):
 
         legend_x = x0 + 12
         for ydb, rgb, label in self.background_curves:
-            self._curve_path(cr, ydb)
-            cr.line_to(x0 + pw, y0 + ph)
-            cr.line_to(x0, y0 + ph)
-            cr.close_path()
-            cr.set_source_rgba(*rgb, 0.10)
-            cr.fill()
+            if label not in self.unfilled_labels:
+                self._curve_path(cr, ydb)
+                cr.line_to(x0 + pw, y0 + ph)
+                cr.line_to(x0, y0 + ph)
+                cr.close_path()
+                cr.set_source_rgba(*rgb, 0.10)
+                cr.fill()
             cr.set_source_rgba(*rgb, 0.95)
             cr.set_line_width(2.5)
             self._curve_path(cr, ydb)

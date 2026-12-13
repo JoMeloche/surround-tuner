@@ -1,0 +1,254 @@
+"""Room measurement: play sweeps, record the microphone, turn it into settings.
+
+The sweeps go straight to the sound card (or to the TV split sink when the
+centre plays on the TV), bypassing Surround Tuner's processing, so we measure
+the speakers and the room as they are.
+"""
+
+from __future__ import annotations
+
+import json
+import signal
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+import numpy as np
+
+from .. import paths
+from ..dsp import eqfit, sweep
+from ..dsp.hrir import write_wav_float
+from ..dsp.wavio import read_wav
+from ..model import CHANNELS, SPEED_OF_SOUND, Profile
+from . import devices, host
+from .pwconfig import SPLIT_NAME, uses_split
+
+GRID = sweep.log_grid(48)
+MIN_SNR_DB = 20.0
+
+
+# ---- microphones -------------------------------------------------------------
+
+def parse_sources(dump: list[dict[str, Any]]) -> list[devices.Sink]:
+    out = []
+    for obj in dump:
+        if obj.get("type") != "PipeWire:Interface:Node":
+            continue
+        props = (obj.get("info") or {}).get("props") or {}
+        if props.get("media.class") != "Audio/Source":
+            continue
+        name = props.get("node.name", "")
+        if not name:
+            continue
+        out.append(devices.Sink(
+            id=int(obj.get("id", 0)), name=name,
+            description=props.get("node.description") or name,
+            channels=int(props.get("audio.channels") or 0), positions=(),
+        ))
+    return sorted(out, key=lambda s: s.description.lower())
+
+
+def list_sources() -> list[devices.Sink]:
+    return parse_sources(devices.pw_dump())
+
+
+def load_calibration(path: str | None) -> np.ndarray:
+    """Microphone calibration (e.g. miniDSP UMIK-1 files: "freq dB" per line),
+    sampled on GRID. Zero when there is none."""
+    if not path:
+        return np.zeros(len(GRID))
+    freqs, gains = [], []
+    for line in Path(path).read_text(errors="replace").splitlines():
+        parts = line.replace(",", " ").replace(";", " ").split()
+        if len(parts) < 2:
+            continue
+        try:
+            f, g = float(parts[0]), float(parts[1])
+        except ValueError:
+            continue  # header lines
+        freqs.append(f)
+        gains.append(g)
+    if len(freqs) < 2:
+        raise ValueError("no frequency/gain pairs found in the calibration file")
+    order = np.argsort(freqs)
+    return np.interp(np.log(GRID), np.log(np.array(freqs)[order]), np.array(gains)[order])
+
+
+# ---- stored measurements -------------------------------------------------------------
+
+@dataclass
+class ChannelData:
+    arrival_s: float
+    level_db: float
+    snr_db: float
+    responses: list[list[float]] = field(default_factory=list)  # one per position, on GRID
+
+    def average(self) -> np.ndarray:
+        stack = np.array(self.responses)
+        return 10 * np.log10(np.mean(10 ** (stack / 10), axis=0))
+
+
+@dataclass
+class RoomData:
+    channels: dict[str, ChannelData] = field(default_factory=dict)
+    positions: int = 0
+    measured_at: str = ""
+
+    def save(self, path: Path | None = None) -> None:
+        path = path or paths.measurement_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = {
+            "grid": [round(float(f), 3) for f in GRID],
+            "positions": self.positions,
+            "measured_at": self.measured_at,
+            "channels": {
+                ch: {"arrival_s": c.arrival_s, "level_db": c.level_db, "snr_db": c.snr_db,
+                     "responses": [[round(float(v), 2) for v in r] for r in c.responses]}
+                for ch, c in self.channels.items()
+            },
+        }
+        path.write_text(json.dumps(data))
+
+    @classmethod
+    def load(cls, path: Path | None = None) -> "RoomData | None":
+        path = path or paths.measurement_path()
+        try:
+            data = json.loads(path.read_text())
+            if len(data["grid"]) != len(GRID):
+                return None
+            chans = {ch: ChannelData(c["arrival_s"], c["level_db"], c["snr_db"], c["responses"])
+                     for ch, c in data["channels"].items()}
+            return cls(chans, data.get("positions", 1), data.get("measured_at", ""))
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+
+def _level_band(channel: str) -> tuple[float, float]:
+    return (40.0, 80.0) if channel == "LFE" else (500.0, 2000.0)
+
+
+def add_results(room: RoomData | None, results: list[sweep.ChannelResult], calibration: np.ndarray,
+                main_position: bool) -> RoomData:
+    """Merge one recording's results. The first (main) position sets levels
+    and distances; later positions only add to the averaged responses."""
+    if room is None or main_position:
+        room = RoomData()
+    for r in results:
+        smoothed = sweep.smooth(r.freqs, r.response_db, GRID, fraction=6.0) - calibration
+        level = sweep.band_level(GRID, smoothed, *_level_band(r.channel))
+        if main_position or r.channel not in room.channels:
+            room.channels[r.channel] = ChannelData(r.arrival_s, level, r.snr_db, [])
+        room.channels[r.channel].responses.append(list(smoothed))
+    room.positions += 1
+    room.measured_at = time.strftime("%Y-%m-%d %H:%M")
+    return room
+
+
+# ---- turning measurements into settings ------------------------------------------------
+
+def fit_options(profile: Profile, channel: str) -> eqfit.FitOptions:
+    rc = profile.room
+    xover = profile.bass.crossover_hz
+    spk = profile.speakers[channel]
+    if channel == "LFE":
+        return eqfit.FitOptions(f_lo=20.0, f_hi=min(250.0, xover * 1.6), max_bands=min(6, rc.max_bands),
+                                max_boost_db=rc.max_boost_db)
+    small = profile.bass.enabled and not spk.large
+    f_lo = xover * 0.7 if small else 30.0
+    return eqfit.FitOptions(f_lo=f_lo, f_hi=rc.max_freq_hz, max_bands=rc.max_bands,
+                            max_boost_db=rc.max_boost_db)
+
+
+def correction_for(profile: Profile, room: RoomData, channel: str):
+    data = room.channels[channel]
+    response = data.average() - data.level_db
+    target = eqfit.target_curve(GRID, "flat" if channel == "LFE" else profile.room.target)
+    bands = eqfit.fit(GRID, response, target, fit_options(profile, channel))
+    return response, target, bands
+
+
+def apply_to_profile(profile: Profile, room: RoomData) -> list[str]:
+    """Set levels, distances and room EQ from the measurement. Returns the
+    channels that were skipped because the microphone barely heard them."""
+    good = {ch: d for ch, d in room.channels.items() if d.snr_db >= MIN_SNR_DB}
+    skipped = [ch for ch in room.channels if ch not in good]
+    mains = [d.level_db for ch, d in good.items() if ch != "LFE"]
+    reference = float(np.mean(mains)) if mains else 0.0
+
+    # Distances: keep the user's distance for the speaker that arrived first
+    # and place the others by how much later their sound arrived.
+    if good:
+        first = min(good, key=lambda ch: good[ch].arrival_s)
+        base = profile.speakers[first].distance_m
+        for ch, d in good.items():
+            profile.speakers[ch].distance_m = round(base + (d.arrival_s - good[first].arrival_s) * SPEED_OF_SOUND, 2)
+
+    for ch, d in good.items():
+        spk = profile.speakers[ch]
+        spk.level_db = round(float(np.clip(reference - d.level_db, -12, 12)) * 2) / 2
+        _, _, bands = correction_for(profile, room, ch)
+        spk.room_eq = bands
+    profile.room.enabled = True
+    return skipped
+
+
+# ---- running a measurement ------------------------------------------------------------------
+
+class Measurement:
+    def __init__(self) -> None:
+        self.cancelled = False
+        self._rec = None
+
+    def cancel(self) -> None:
+        self.cancelled = True
+        if self._rec is not None and self._rec.poll() is None:
+            self._rec.send_signal(signal.SIGINT)
+
+    def run(self, profile: Profile, source: str, channels: list[str],
+            on_step: Callable[[str], None] | None = None) -> list[sweep.ChannelResult]:
+        if not profile.output_device:
+            raise RuntimeError("Choose an output device first")
+        target = SPLIT_NAME if uses_split(profile) else profile.output_device
+        plan = sweep.Plan(channels=channels, level_db=profile.room.sweep_level_db)
+        signal_data = sweep.build_signal(plan, list(CHANNELS))
+        work = paths.measurement_dir()
+        work.mkdir(parents=True, exist_ok=True)
+        sweep_path, rec_path = work / "sweeps.wav", work / "recording.wav"
+        write_wav_float(sweep_path, signal_data, plan.rate)
+        rec_path.unlink(missing_ok=True)
+
+        if on_step:
+            on_step("Starting the microphone")
+        self._rec = host.spawn([
+            "pw-record", f"--target={source}", "--rate=48000", "--channels=1", "--format=f32",
+            str(rec_path),
+        ])
+        if self._rec is None:
+            raise RuntimeError("pw-record was not found")
+        time.sleep(0.8)
+        try:
+            if on_step:
+                on_step("Playing the test sweeps")
+            res = host.run([
+                "pw-play", f"--target={target}", "--channels=8",
+                "--channel-map=" + ",".join(CHANNELS), str(sweep_path),
+            ], timeout=plan.duration_s + 30)
+            if self.cancelled:
+                raise RuntimeError("Measurement cancelled")
+            if not res.ok:
+                raise RuntimeError(res.stderr.strip() or "Could not play the test sweeps")
+            time.sleep(0.8)
+        finally:
+            if self._rec.poll() is None:
+                self._rec.send_signal(signal.SIGINT)
+                try:
+                    self._rec.wait(timeout=5)
+                except Exception:
+                    self._rec.kill()
+        if on_step:
+            on_step("Analysing")
+        data, rate = read_wav(rec_path)
+        if rate != plan.rate:
+            raise RuntimeError(f"The recording came back at {rate} Hz instead of {plan.rate} Hz")
+        return sweep.analyse(data[0], plan)

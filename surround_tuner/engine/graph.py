@@ -190,6 +190,8 @@ def build_speaker_graph(p: Profile, v3_path: str = "") -> Graph:
             g.link(low, f"bass:In {k}")
             cur = _add_lr4(g, cur, f"hp_{n}_", "highpass", xover)
 
+        if p.room.enabled:
+            cur = _add_eq(g, cur, f"req_{n}_", spk.room_eq)
         cur = _add_eq(g, cur, f"meq_{n}_", p.master_eq)
         cur = _add_eq(g, cur, f"eq_{n}_", spk.eq)
         cur = g.chain(cur, f"delay_{n}", "delay",
@@ -268,5 +270,7 @@ def suggested_preamp_db(p: Profile) -> float:
     for spk in p.speakers.values():
         if spk.enabled:
             curve = master + total_eq_response(spk.eq, freqs) + spk.level_db
+            if p.room.enabled:
+                curve = curve + total_eq_response(spk.room_eq, freqs)
             worst = max(worst, float(curve.max()))
     return -math.ceil(worst * 2) / 2 if worst > 0 else 0.0
