@@ -1,0 +1,107 @@
+"""Discover audio output devices through ``pw-dump``."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from . import host
+from .pwconfig import OUR_NODE_PREFIX
+
+
+@dataclass(frozen=True)
+class Sink:
+    id: int
+    name: str
+    description: str
+    channels: int
+    positions: tuple[str, ...]
+    bus: str = ""
+
+    @property
+    def is_hdmi(self) -> bool:
+        text = f"{self.name} {self.description}".lower()
+        return "hdmi" in text or "displayport" in text
+
+    @property
+    def label(self) -> str:
+        if self.channels:
+            return f"{self.description} ({self.channels} ch)"
+        return self.description
+
+
+def _positions(props: dict[str, Any], params: dict[str, Any]) -> tuple[str, ...]:
+    pos = props.get("audio.position")
+    if isinstance(pos, str):
+        return tuple(p for p in pos.strip("[] ").replace(",", " ").split() if p)
+    for key in ("Format", "EnumFormat"):
+        for fmt in params.get(key, []) or []:
+            if isinstance(fmt, dict) and isinstance(fmt.get("position"), list):
+                return tuple(fmt["position"])
+    return ()
+
+
+def parse_sinks(dump: list[dict[str, Any]]) -> list[Sink]:
+    sinks = []
+    for obj in dump:
+        if obj.get("type") != "PipeWire:Interface:Node":
+            continue
+        info = obj.get("info") or {}
+        props = info.get("props") or {}
+        if props.get("media.class") != "Audio/Sink":
+            continue
+        name = props.get("node.name", "")
+        if not name or name.startswith(OUR_NODE_PREFIX):
+            continue
+        positions = _positions(props, info.get("params") or {})
+        channels = props.get("audio.channels") or len(positions)
+        try:
+            channels = int(channels)
+        except (TypeError, ValueError):
+            channels = len(positions)
+        sinks.append(Sink(
+            id=int(obj.get("id", 0)),
+            name=name,
+            description=props.get("node.description") or props.get("node.nick") or name,
+            channels=channels,
+            positions=positions,
+            bus=props.get("device.bus", "") or props.get("api.alsa.card.name", ""),
+        ))
+    sinks.sort(key=lambda s: (-s.channels, s.description.lower()))
+    return sinks
+
+
+def pw_dump() -> list[dict[str, Any]]:
+    res = host.run(["pw-dump"], timeout=10)
+    if not res.ok:
+        return []
+    try:
+        return json.loads(res.stdout)
+    except ValueError:
+        return []
+
+
+def list_sinks() -> list[Sink]:
+    return parse_sinks(pw_dump())
+
+
+def find_node_id(node_name: str, dump: list[dict[str, Any]] | None = None) -> int | None:
+    for obj in dump if dump is not None else pw_dump():
+        if obj.get("type") != "PipeWire:Interface:Node":
+            continue
+        props = (obj.get("info") or {}).get("props") or {}
+        if props.get("node.name") == node_name:
+            return int(obj["id"])
+    return None
+
+
+def guess_main_device(sinks: list[Sink]) -> Sink | None:
+    """Prefer a Sound Blaster, then any non-HDMI 8-channel device."""
+    for s in sinks:
+        if "sound blaster" in s.description.lower() or "creative" in s.name.lower():
+            return s
+    for s in sinks:
+        if s.channels >= 8 and not s.is_hdmi:
+            return s
+    return sinks[0] if sinks else None

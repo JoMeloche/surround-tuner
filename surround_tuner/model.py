@@ -1,0 +1,225 @@
+"""The user's sound profile: everything the engine needs to build the DSP graph.
+
+Profiles are plain dataclasses stored as JSON, so they are easy to inspect,
+back up, and share.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+from typing import Any
+
+# PipeWire channel positions for a 7.1 layout, in the order the X4 exposes them.
+CHANNELS: tuple[str, ...] = ("FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR")
+MAIN_CHANNELS: tuple[str, ...] = tuple(c for c in CHANNELS if c != "LFE")
+
+CHANNEL_LABELS = {
+    "FL": "Front left",
+    "FR": "Front right",
+    "FC": "Centre",
+    "LFE": "Subwoofer",
+    "RL": "Rear left",
+    "RR": "Rear right",
+    "SL": "Side left",
+    "SR": "Side right",
+}
+
+# Nominal ITU-R BS.775 azimuths in degrees (0 = front, positive = left).
+CHANNEL_AZIMUTH = {
+    "FL": 30.0,
+    "FR": -30.0,
+    "FC": 0.0,
+    "LFE": 0.0,
+    "RL": 150.0,
+    "RR": -150.0,
+    "SL": 90.0,
+    "SR": -90.0,
+}
+
+EQ_KINDS = ("peaking", "lowshelf", "highshelf", "lowpass", "highpass", "notch")
+SPEED_OF_SOUND = 343.0  # m/s at 20 °C
+
+MODE_SPEAKERS = "speakers"
+MODE_HEADPHONES = "headphones"
+
+
+def _from_dict(cls, data: dict[str, Any] | None):
+    """Build a dataclass from a dict, ignoring unknown keys and keeping defaults
+    for missing ones, so older and newer profile files keep loading."""
+    if data is None:
+        return cls()
+    known = {f.name for f in fields(cls)}
+    return cls(**{k: v for k, v in data.items() if k in known})
+
+
+@dataclass
+class EqBand:
+    kind: str = "peaking"
+    freq: float = 1000.0
+    q: float = 1.0
+    gain_db: float = 0.0
+    enabled: bool = True
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "EqBand":
+        band = _from_dict(cls, data)
+        if band.kind not in EQ_KINDS:
+            band.kind = "peaking"
+        return band
+
+
+@dataclass
+class Speaker:
+    channel: str = "FL"
+    enabled: bool = True
+    # A "large" speaker plays full range; a small one has its bass redirected.
+    large: bool = False
+    level_db: float = 0.0
+    distance_m: float = 2.5
+    invert: bool = False
+    eq: list[EqBand] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Speaker":
+        data = dict(data)
+        eq = [EqBand.from_dict(b) for b in data.pop("eq", [])]
+        spk = _from_dict(cls, data)
+        spk.eq = eq
+        return spk
+
+
+@dataclass
+class BassManagement:
+    enabled: bool = True
+    crossover_hz: float = 80.0
+    # Extra gain on the LFE channel itself. Film mixes put LFE at -10 dB, and
+    # PipeWire passes it through as-is, so +10 dB is the reference setting.
+    lfe_gain_db: float = 0.0
+    sub_level_db: float = 0.0
+
+
+@dataclass
+class Upmix:
+    """Stereo to 7.1 upmixing, done by PipeWire's own channel mixer on every
+    stereo stream that plays into a surround sink."""
+
+    enabled: bool = True
+    method: str = "psd"  # "psd" (smart, steers ambience to the rears) or "simple"
+    rear_delay_ms: float = 12.0
+    stereo_widen: float = 0.0
+    # PipeWire only fills the centre from stereo when this is above 0. The
+    # centre is low-passed here, so a high value keeps voices full range.
+    fc_cutoff_hz: float = 12000.0
+    # Bass for the subwoofer already comes from bass redirection.
+    lfe_cutoff_hz: float = 0.0
+
+
+@dataclass
+class Headphones:
+    # "builtin" uses Surround Tuner's generated HRIR. Any other value is a path
+    # to a 14-channel HeSuVi-layout WAV file.
+    hrir: str = "builtin"
+    room: float = 0.35  # amount of simulated room reflections (builtin HRIR)
+    lfe_gain_db: float = -3.0
+
+
+@dataclass
+class CentreOutput:
+    """Send the centre channel to another device, such as a TV over HDMI."""
+
+    device: str | None = None
+    # TVs process audio and usually play it later than the speakers. The other
+    # channels are delayed by this amount so everything lines up.
+    latency_ms: float = 0.0
+
+
+def default_speakers() -> dict[str, Speaker]:
+    distances = {"FL": 2.5, "FR": 2.5, "FC": 2.4, "LFE": 2.5, "RL": 2.0, "RR": 2.0, "SL": 1.5, "SR": 1.5}
+    return {
+        ch: Speaker(channel=ch, distance_m=distances[ch], large=False)
+        for ch in CHANNELS
+    }
+
+
+@dataclass
+class Profile:
+    name: str = "Default"
+    enabled: bool = True
+    mode: str = MODE_SPEAKERS
+    output_device: str | None = None
+    preamp_db: float = -3.0
+    speakers: dict[str, Speaker] = field(default_factory=default_speakers)
+    master_eq: list[EqBand] = field(default_factory=list)
+    bass: BassManagement = field(default_factory=BassManagement)
+    upmix: Upmix = field(default_factory=Upmix)
+    headphones: Headphones = field(default_factory=Headphones)
+    centre: CentreOutput = field(default_factory=CentreOutput)
+
+    # ---- derived values -------------------------------------------------
+
+    def speaker(self, channel: str) -> Speaker:
+        return self.speakers[channel]
+
+    def channel_delays_s(self) -> dict[str, float]:
+        """Delay per channel so sound from every speaker arrives together.
+
+        The farthest speaker gets no delay; nearer ones wait for it. When the
+        centre plays on a TV, every other channel is also delayed by the TV's
+        extra latency.
+        """
+        active = [s for s in self.speakers.values() if s.enabled]
+        far = max((s.distance_m for s in active), default=0.0)
+        tv = self.centre.device is not None and self.mode == MODE_SPEAKERS
+        delays = {}
+        for ch, spk in self.speakers.items():
+            d = max(0.0, far - spk.distance_m) / SPEED_OF_SOUND
+            if tv and ch != "FC":
+                d += max(0.0, self.centre.latency_ms) / 1000.0
+            delays[ch] = d
+        return delays
+
+    # ---- (de)serialisation ---------------------------------------------
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Profile":
+        data = dict(data)
+        speakers = default_speakers()
+        for ch, sd in (data.pop("speakers", None) or {}).items():
+            if ch in speakers:
+                spk = Speaker.from_dict(sd)
+                spk.channel = ch
+                speakers[ch] = spk
+        master_eq = [EqBand.from_dict(b) for b in data.pop("master_eq", None) or []]
+        nested = {
+            "bass": BassManagement,
+            "upmix": Upmix,
+            "headphones": Headphones,
+            "centre": CentreOutput,
+        }
+        parts = {k: _from_dict(c, data.pop(k, None)) for k, c in nested.items()}
+        profile = _from_dict(cls, data)
+        profile.speakers = speakers
+        profile.master_eq = master_eq
+        for k, v in parts.items():
+            setattr(profile, k, v)
+        if profile.mode not in (MODE_SPEAKERS, MODE_HEADPHONES):
+            profile.mode = MODE_SPEAKERS
+        return profile
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.to_dict(), indent=2))
+        tmp.replace(path)
+
+    @classmethod
+    def load(cls, path: Path) -> "Profile":
+        try:
+            return cls.from_dict(json.loads(path.read_text()))
+        except (OSError, ValueError, TypeError):
+            return cls()

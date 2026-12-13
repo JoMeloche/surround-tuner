@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+import sys
+
+sys.path.insert(1, "@pkgdatadir@")
+
+from surround_tuner.__main__ import main  # noqa: E402
+
+sys.exit(main())

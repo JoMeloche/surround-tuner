@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jomeloche.SurroundTuner</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Surround Tuner</name>
+  <summary>Virtual surround, bass redirection and EQ for 7.1 speakers</summary>
+  <developer id="io.github.jomeloche">
+    <name>Surround Tuner contributors</name>
+  </developer>
+  <description>
+    <p>
+      Surround Tuner brings Sound Blaster-style features to any 7.1 speaker setup on Linux,
+      built on PipeWire.
+    </p>
+    <ul>
+      <li>Upmix stereo to 7.1</li>
+      <li>Bass redirection to the subwoofer with an adjustable crossover</li>
+      <li>Per-speaker level, distance (delay), polarity and EQ</li>
+      <li>Use your TV as the centre speaker</li>
+      <li>Virtual 7.1 for headphones</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.jomeloche.SurroundTuner.desktop</launchable>
+  <url type="homepage">https://github.com/jomeloche/surround-tuner</url>
+  <url type="bugtracker">https://github.com/jomeloche/surround-tuner/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-13"/>
+  </releases>
+</component>

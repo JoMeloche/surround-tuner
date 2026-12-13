@@ -1,0 +1,46 @@
+/* Surround Tuner custom styling, on top of libadwaita. */
+
+.hero {
+  padding: 24px 28px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #2f6fd8 0%, #7a4fe0 55%, #b14fc9 100%);
+  color: white;
+  box-shadow: 0 8px 24px alpha(#3a2f8f, 0.25);
+}
+
+.hero-title {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+.hero-status {
+  font-size: 14px;
+  opacity: 0.9;
+}
+
+.hero-icon {
+  color: white;
+  opacity: 0.95;
+}
+
+.hero-switch {
+  min-height: 28px;
+}
+
+.hero-switch:checked {
+  background-color: alpha(white, 0.35);
+}
+
+.soon-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background-color: alpha(currentColor, 0.1);
+  opacity: 0.8;
+}
+
+.eq-curve {
+  margin-top: 6px;
+}
