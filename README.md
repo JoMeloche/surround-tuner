@@ -1,32 +1,119 @@
 # Surround Tuner
 
-A modern Linux audio app that brings Sound Blaster–style features to any 7.1 speaker setup, built first for the **Creative Sound Blaster X4**, whose own control software doesn't run on Linux.
+A modern Linux audio app that brings Sound Blaster–style features to any 7.1 speaker setup, built first for the **Creative Sound Blaster X4**, whose own control software doesn't run on Linux. It runs on top of **PipeWire**, so it works with every app without any per-app setup.
 
-> Status: planning. No code yet.
+> Status: early but working. The core audio features are in; room correction and auto EQ come next.
 
-## Goals
+![Overview](docs/screenshots/overview.png)
 
-- **Virtual 3D surround** for a real 7.1 speaker setup (and for headphones), with upmixing of stereo and 5.1 sources.
-- **Bass redirection**: route low frequencies from small speakers to the subwoofer with an adjustable crossover.
-- **Room correction with a microphone**: measure the room with a sweep and generate correction filters per speaker (levels, delays, EQ).
-- **Auto EQ** based on the measured or known response of the speakers.
-- **Dolby Atmos–style height effects**, if feasible with open tools (true Dolby Atmos decoding is proprietary, so this will likely be an open object/height virtualisation approach).
-- **Use the TV or monitor as the centre speaker**: send the centre channel over HDMI/DisplayPort audio, time-aligned with the other speakers.
-- **A very nice, modern UI**.
+| Speakers | Equalizer |
+|---|---|
+| ![Speakers](docs/screenshots/speakers.png) | ![Equalizer](docs/screenshots/eq.png) |
 
-## Platforms
+## Features
 
-- **Bazzite** first (immutable Fedora, so shipping as a Flatpak is the likely route).
-- Any modern Linux desktop running **PipeWire**.
-- **Android TV**: stretch goal, to be explored later.
+| Feature | Status |
+|---|---|
+| **Stereo → 7.1 upmix**: stereo music, games and videos play on all 8 speakers (voices to the centre, ambience to the sides and rears). Real 5.1/7.1 content is left untouched. | ✅ |
+| **Bass redirection** to the subwoofer, with a Linkwitz-Riley crossover (40–250 Hz) that sums flat | ✅ |
+| **Per-speaker setup**: level, distance (automatic delay alignment), polarity, on/off, small/large | ✅ |
+| **Parametric EQ** for all speakers and per speaker, with a draggable curve | ✅ |
+| **TV/monitor as the centre speaker** over HDMI/DisplayPort, with delay compensation | ✅ |
+| **Headphone virtual 7.1** (built-in HRIR, or any HeSuVi `hrir.wav`) | ✅ |
+| Test noise per speaker | ✅ |
+| Room correction with a microphone | 🔜 next |
+| Auto EQ from a known speaker or headphone response | 🔜 |
+| Atmos-style height virtualisation (real Dolby Atmos decoding is proprietary) | 🔭 later |
+| Android TV | 🔭 later |
 
-## Likely building blocks (to be decided)
+## Install on Bazzite (or any Linux with Flatpak)
 
-- PipeWire filter-chain / virtual sinks for routing and DSP
-- Convolution and parametric EQ (e.g. via PipeWire's built-in filters or LV2 plugins)
-- Measurement based on exponential sine sweeps
-- UI toolkit: to be chosen (e.g. GTK4/libadwaita, Qt/QML, or Flutter)
+You need Flatpak and the Flathub remote, which Bazzite already has.
+
+```bash
+# 1. Get the code
+git clone https://github.com/jomeloche/surround-tuner.git
+cd surround-tuner
+
+# 2. Install the build tool and the GNOME 49 runtime (one time)
+flatpak install --user -y flathub org.flatpak.Builder org.gnome.Platform//49 org.gnome.Sdk//49
+
+# 3. Build and install the app
+flatpak run org.flatpak.Builder --user --install --force-clean \
+    build-dir flatpak/io.github.jomeloche.SurroundTuner.yml
+
+# 4. Run it (or find "Surround Tuner" in your app menu)
+flatpak run io.github.jomeloche.SurroundTuner
+```
+
+To update later: `git pull` and repeat step 3.
+
+## First-time setup
+
+1. **Overview**: pick your **Sound card** (the Sound Blaster X4 is picked automatically when it's found) and press **Make default**, so every app plays through Surround Tuner.
+2. Make sure the X4 itself is set to a **7.1 profile** in your system's sound settings (or `pavucontrol`, *Configuration* tab, "Analog Surround 7.1 Output").
+3. **Speakers**: click each speaker, set its distance from your seat, then use **Test noise** to match the levels. Turn off speakers you don't have.
+4. **Bass**: keep redirection on and set the crossover (80 Hz suits most small speakers).
+5. **TV centre** (optional): choose the TV's HDMI output and raise the delay until voices line up.
+
+Changes apply instantly. The processing keeps running when you close the window, and starts again when you log in. Turn it off with the switch on the Overview page.
+
+## How it works
+
+- The app writes a PipeWire config to `~/.config/surround-tuner/engine.conf` and runs it as its own small PipeWire process, the systemd user service `surround-tuner-engine.service`. It creates a virtual 7.1 device called **Surround Tuner**; apps play into it, and the processed sound goes to your sound card. Your main PipeWire server is never restarted.
+- The DSP is PipeWire's built-in **filter-chain**: per channel a copy → crossover → EQ → delay → gain → polarity chain, plus a bass mixer for the subwoofer. Moving a slider updates the running graph live (`pw-cli set-param`), with no dropouts.
+- **Upmixing** uses PipeWire's own channel mixer, enabled for every stereo stream with a drop-in in `~/.config/pipewire/{client,client-rt,pipewire-pulse}.conf.d/90-surround-tuner-upmix.conf`. Apps that were already playing pick it up after a restart.
+- **TV as centre** adds a PipeWire combine-stream sink that sends 7 channels to the sound card and the centre to the TV.
+- Settings are saved in `~/.config/surround-tuner/profile.json`.
+
+### Uninstall
+
+```bash
+systemctl --user disable --now surround-tuner-engine.service
+rm -f ~/.config/systemd/user/surround-tuner-engine.service \
+      ~/.config/pipewire/*.conf.d/90-surround-tuner-upmix.conf
+rm -rf ~/.config/surround-tuner
+flatpak uninstall --user io.github.jomeloche.SurroundTuner
+systemctl --user restart pipewire-pulse
+```
+
+## Troubleshooting
+
+- **No sound after turning it on**: check that the system output is "Surround Tuner" and that the X4 is on a 7.1 profile. `systemctl --user status surround-tuner-engine` and `journalctl --user -u surround-tuner-engine` show engine errors.
+- **Stereo only plays on the front speakers**: restart the app that's playing (upmixing applies to streams started after it was turned on).
+- **See the generated config**: menu → *Open config folder*.
+
+## Development
+
+The app is Python 3 with GTK 4 and libadwaita. On a regular distro you can run it from the source folder:
+
+```bash
+# Fedora: sudo dnf install python3-gobject gtk4 libadwaita python3-numpy
+# Debian/Ubuntu: sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 python3-numpy
+python3 -m surround_tuner
+```
+
+On Bazzite, build the Flatpak as above instead (the base system is read-only).
+
+Tests cover the DSP maths and the generated PipeWire graphs:
+
+```bash
+pip install pytest numpy
+python3 -m pytest
+```
+
+Layout:
+
+```
+surround_tuner/
+  model.py          the profile (speakers, EQ, bass, upmix, TV centre)
+  dsp/              biquad design, HRIR synthesis, test noise
+  engine/           profile → PipeWire filter-chain config, service control, devices
+  ui/               GTK4/libadwaita window, pages and custom widgets
+flatpak/            Flatpak manifest
+data/               desktop file, AppStream metadata, icons
+```
 
 ## License
 
-To be decided.
+GPL-3.0-or-later. See [LICENSE](LICENSE).

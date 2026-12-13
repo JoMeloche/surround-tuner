@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Surround Tuner
+GenericName=Surround Sound Settings
+Comment=Virtual surround, bass redirection and EQ for 7.1 speakers
+Exec=surround-tuner
+Icon=io.github.jomeloche.SurroundTuner
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Settings;GTK;
+Keywords=surround;7.1;speakers;equalizer;eq;bass;subwoofer;pipewire;sound blaster;
+StartupNotify=true

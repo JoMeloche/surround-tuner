@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Start a throwaway PipeWire, then check that every kind of generated engine
+# config loads and creates the Surround Tuner sink.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PYTHONPATH="$PWD"
+export XDG_RUNTIME_DIR="$(mktemp -d)"
+work="$(mktemp -d)"
+pipewire >/dev/null 2>&1 &
+pw=$!
+trap 'kill $pw 2>/dev/null || true; pkill -f "pipewire -c $work" || true' EXIT
+sleep 1
+for kind in speakers speakers-tv headphones; do
+  python3 - "$kind" "$work" <<'PY'
+import sys
+from pathlib import Path
+from surround_tuner.dsp import hrir
+from surround_tuner.engine.graph import build_graph
+from surround_tuner.engine.pwconfig import engine_config
+from surround_tuner.model import EqBand, Profile
+kind, work = sys.argv[1], Path(sys.argv[2])
+p = Profile(output_device="fake_x4")
+p.master_eq = [EqBand(freq=100, gain_db=3), EqBand(kind="highshelf", freq=8000, gain_db=-2)]
+p.speakers["RL"].invert = True
+if kind == "speakers-tv":
+    p.centre.device = "fake_tv"
+if kind == "headphones":
+    p.mode = "headphones"
+    hrir.write_wav_float(work / "hrir.wav", hrir.generate(), 48000)
+(work / f"{kind}.conf").write_text(engine_config(p, build_graph(p, str(work / "hrir.wav"))))
+PY
+  pipewire -c "$work/$kind.conf" >"$work/$kind.log" 2>&1 &
+  eng=$!
+  sleep 1.5
+  if ! pw-cli ls Node | grep -q 'node.name = "surround_tuner"'; then
+    echo "FAIL: $kind config did not create the sink"; cat "$work/$kind.log"; exit 1
+  fi
+  echo "ok: $kind"
+  kill $eng; wait $eng 2>/dev/null || true
+done

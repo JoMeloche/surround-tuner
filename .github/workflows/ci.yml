@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy pytest ruff
+      - run: ruff check .
+      - run: python -m pytest -q
+
+  pipewire:
+    # Load the generated configs into a real PipeWire to catch syntax errors.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y pipewire pipewire-bin python3-numpy
+      - run: tests/pipewire_smoke.sh
+
+  flatpak:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - uses: flathub-infra/flatpak-github-actions/flatpak-builder@master
+        with:
+          bundle: surround-tuner.flatpak
+          manifest-path: flatpak/io.github.jomeloche.SurroundTuner.yml
+          cache-key: flatpak-builder-${{ github.sha }}
