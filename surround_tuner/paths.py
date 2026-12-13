@@ -41,6 +41,10 @@ def hrir_dir() -> Path:
     return app_dir() / "hrir"
 
 
+def virtual3d_dir() -> Path:
+    return app_dir() / "virtual3d"
+
+
 def systemd_unit_path() -> Path:
     return host_config_dir() / "systemd" / "user" / "surround-tuner-engine.service"
 

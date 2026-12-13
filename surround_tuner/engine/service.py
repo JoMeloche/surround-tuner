@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .. import paths
 from ..dsp import hrir
+from ..dsp import virtual3d as v3_kernels
 from ..model import MODE_HEADPHONES, Profile
 from . import devices, host
 from .graph import Graph, build_graph
@@ -112,8 +113,13 @@ class Engine:
             return profile.headphones.hrir
         return str(hrir.ensure_builtin(paths.hrir_dir() / "builtin.wav", profile.headphones.room))
 
+    def virtual3d_path(self, profile: Profile) -> str:
+        if not profile.virtual3d.enabled:
+            return ""
+        return str(v3_kernels.ensure_kernels(paths.virtual3d_dir(), profile.virtual3d.elevation_deg))
+
     def build(self, profile: Profile) -> Graph:
-        return build_graph(profile, self.hrir_path(profile))
+        return build_graph(profile, self.hrir_path(profile), self.virtual3d_path(profile))
 
     # ---- applying -------------------------------------------------------
 
