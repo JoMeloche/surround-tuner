@@ -23,6 +23,7 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 | **Per-speaker setup**: level, distance (automatic delay alignment), polarity, on/off, small/large | ✅ |
 | **Parametric EQ** for all speakers and per speaker, with a draggable curve | ✅ |
 | **TV/monitor as the centre speaker** over HDMI/DisplayPort, with delay compensation | ✅ |
+| **TV input**: play your TV, PS5, Switch or TV apps through the speakers via the X4's optical in, with upmix, bass redirection and EQ ([setup](docs/tv-input.md)) | ✅ |
 | **Headphone virtual 7.1** (built-in HRIR, or any HeSuVi `hrir.wav`) | ✅ |
 | Test noise per speaker | ✅ |
 | **Room correction** with a microphone: measures each speaker's level, distance and in-room response, then corrects them. Supports mic calibration files and averaging several seats | ✅ |
@@ -63,6 +64,7 @@ flatpak run org.flatpak.Builder --user --install --force-clean \
 5. **TV centre** (optional): choose the TV's HDMI output and raise the delay until voices line up.
 6. **Room correction** (optional, needs a microphone): put the mic at your seat at ear height, pick it on the Room correction page and press **Start measuring**. Every speaker plays a short sweep (about 5 seconds each). Levels, distances and EQ are then set automatically. Measure 2 or 3 more spots around your seat with **Another position** to average them. Use the **Room correction** switch to compare before and after.
 7. **3D Sound** (optional): turn on Virtual 3D and pick a preset (Movies, Music or Games), then adjust Height and Width by ear.
+8. **TV input** (optional): play the TV's sound through your speakers. See [TV input setup](docs/tv-input.md).
 
 Changes apply instantly. The processing keeps running when you close the window, and starts again when you log in. Turn it off with the switch on the Overview page.
 
@@ -72,6 +74,7 @@ Changes apply instantly. The processing keeps running when you close the window,
 - The DSP is PipeWire's built-in **filter-chain**: per channel a copy → crossover → EQ → delay → gain → polarity chain, plus a bass mixer for the subwoofer. Moving a slider updates the running graph live (`pw-cli set-param`), with no dropouts.
 - **Upmixing** uses PipeWire's own channel mixer, enabled for every stereo stream with a drop-in in `~/.config/pipewire/{client,client-rt,pipewire-pulse}.conf.d/90-surround-tuner-upmix.conf`. Apps that were already playing pick it up after a restart.
 - **Virtual 3D** is a stage at the start of the graph. Each pair's side signal (L − R) is played again through an *elevation filter* (from the Brown & Duda pinna model plus Blauert's 8 kHz "above" band), decorrelated and delayed 4 ms like a ceiling reflection, which creates four virtual height speakers. Width is first-order crosstalk cancellation on the side signal only, so voices in the middle stay put. Lift is a gentle elevation filter on the front three. The filters are generated once into `~/.config/surround-tuner/virtual3d/`, and every amount is a live mixer gain.
+- **TV input** adds a PipeWire loopback that records the chosen input (such as the X4's optical in) and plays it into the Surround Tuner device, upmixed to 7.1, so it goes through the same processing as the PC's own sound.
 - **TV as centre** adds a PipeWire combine-stream sink that sends 7 channels to the sound card and the centre to the TV.
 - Settings are saved in `~/.config/surround-tuner/profile.json`.
 

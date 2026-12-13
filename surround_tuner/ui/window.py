@@ -11,6 +11,7 @@ from .pages.overview import OverviewPage
 from .pages.room import RoomPage
 from .pages.speakers import SpeakersPage
 from .pages.surround import SurroundPage
+from .pages.tv_input import TvInputPage
 from .pages.virtual3d import Virtual3DPage
 
 
@@ -29,6 +30,7 @@ class MainWindow(Adw.ApplicationWindow):
             SurroundPage(ctl),
             Virtual3DPage(ctl),
             CentrePage(ctl),
+            TvInputPage(ctl),
             RoomPage(ctl),
             AutoEqPage(ctl),
         ]

@@ -170,6 +170,26 @@ class Virtual3D:
     lift: float = 0.25
 
 
+@dataclass
+class ExternalInput:
+    """Play an input of the sound card (such as the X4's optical in, fed by a
+    TV) through Surround Tuner, so consoles and TV apps get the same upmix,
+    bass redirection and EQ as the PC."""
+
+    enabled: bool = False
+    # PipeWire node name of the capture device (an Audio/Source).
+    device: str | None = None
+    # Buffer size the input asks PipeWire for. Lower means less lip-sync
+    # delay but more risk of crackles on a busy PC.
+    latency_ms: float = 10.0
+    # Upmix the stereo input to all 7.1 speakers.
+    upmix: bool = True
+
+
+LATENCY_MIN_MS = 1.0
+LATENCY_MAX_MS = 100.0
+
+
 def default_speakers() -> dict[str, Speaker]:
     distances = {"FL": 2.5, "FR": 2.5, "FC": 2.4, "LFE": 2.5, "RL": 2.0, "RR": 2.0, "SL": 1.5, "SR": 1.5}
     return {
@@ -193,6 +213,7 @@ class Profile:
     centre: CentreOutput = field(default_factory=CentreOutput)
     room: RoomCorrection = field(default_factory=RoomCorrection)
     virtual3d: Virtual3D = field(default_factory=Virtual3D)
+    external_input: ExternalInput = field(default_factory=ExternalInput)
 
     # ---- derived values -------------------------------------------------
 
@@ -239,6 +260,7 @@ class Profile:
             "centre": CentreOutput,
             "room": RoomCorrection,
             "virtual3d": Virtual3D,
+            "external_input": ExternalInput,
         }
         parts = {k: _from_dict(c, data.pop(k, None)) for k, c in nested.items()}
         profile = _from_dict(cls, data)
@@ -248,6 +270,11 @@ class Profile:
             setattr(profile, k, v)
         if profile.mode not in (MODE_SPEAKERS, MODE_HEADPHONES):
             profile.mode = MODE_SPEAKERS
+        ext = profile.external_input
+        try:
+            ext.latency_ms = min(LATENCY_MAX_MS, max(LATENCY_MIN_MS, float(ext.latency_ms)))
+        except (TypeError, ValueError):
+            ext.latency_ms = ExternalInput.latency_ms
         return profile
 
     def save(self, path: Path) -> None:

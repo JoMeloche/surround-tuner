@@ -38,6 +38,17 @@ def run(argv: list[str], timeout: float = 10.0, input: str | None = None) -> Res
     return Result(proc.returncode, proc.stdout, proc.stderr)
 
 
+def run_bytes(argv: list[str], timeout: float = 10.0) -> tuple[int, bytes]:
+    """Run a command and return its exit code and raw stdout."""
+    try:
+        proc = subprocess.run(host_argv(argv), capture_output=True, timeout=timeout)
+    except FileNotFoundError:
+        return 127, b""
+    except subprocess.TimeoutExpired as exc:
+        return 124, exc.stdout or b""
+    return proc.returncode, proc.stdout
+
+
 def spawn(argv: list[str]) -> subprocess.Popen | None:
     """Start a command without waiting for it."""
     try:
