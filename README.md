@@ -28,25 +28,28 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 
 ## Install on Bazzite (or any Linux with Flatpak)
 
-You need Flatpak and the Flathub remote, which Bazzite already has.
+One line, in a terminal:
 
 ```bash
-# 1. Get the code
-git clone https://github.com/jomeloche/surround-tuner.git
-cd surround-tuner
-
-# 2. Install the build tool and the GNOME 51 runtime (one time)
-flatpak install --user -y flathub org.flatpak.Builder org.gnome.Platform//51 org.gnome.Sdk//51
-
-# 3. Build and install the app
-flatpak run org.flatpak.Builder --user --install --force-clean \
-    build-dir flatpak/io.github.jomeloche.SurroundTuner.yml
-
-# 4. Run it (or find "Surround Tuner" in your app menu)
-flatpak run io.github.jomeloche.SurroundTuner
+git clone https://github.com/jomeloche/surround-tuner.git ~/surround-tuner && ~/surround-tuner/install.sh
 ```
 
-To update later: `git pull` and repeat step 3.
+It installs the build tools and the GNOME 51 runtime from Flathub (first time only), builds the app and installs it for your user. Then open **Surround Tuner** from your app menu, or run `flatpak run io.github.jomeloche.SurroundTuner`.
+
+To update later, run `~/surround-tuner/install.sh` again. It pulls the latest code and rebuilds.
+
+While the repository is private, `git clone` asks for your GitHub username and a password. Use a [personal access token](https://github.com/settings/tokens) as the password, not your account password.
+
+<details>
+<summary>Manual steps</summary>
+
+```bash
+flatpak install --user -y flathub org.flatpak.Builder org.gnome.Platform//51 org.gnome.Sdk//51
+flatpak run org.flatpak.Builder --user --install --force-clean \
+    build-dir flatpak/io.github.jomeloche.SurroundTuner.yml
+```
+
+</details>
 
 ## First-time setup
 
