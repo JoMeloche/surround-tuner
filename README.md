@@ -35,8 +35,8 @@ You need Flatpak and the Flathub remote, which Bazzite already has.
 git clone https://github.com/jomeloche/surround-tuner.git
 cd surround-tuner
 
-# 2. Install the build tool and the GNOME 49 runtime (one time)
-flatpak install --user -y flathub org.flatpak.Builder org.gnome.Platform//49 org.gnome.Sdk//49
+# 2. Install the build tool and the GNOME 51 runtime (one time)
+flatpak install --user -y flathub org.flatpak.Builder org.gnome.Platform//51 org.gnome.Sdk//51
 
 # 3. Build and install the app
 flatpak run org.flatpak.Builder --user --install --force-clean \
