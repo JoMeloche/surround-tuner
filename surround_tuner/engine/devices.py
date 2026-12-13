@@ -72,14 +72,39 @@ def parse_sinks(dump: list[dict[str, Any]]) -> list[Sink]:
     return sinks
 
 
+def parse_dump(text: str) -> list[dict[str, Any]]:
+    """Parse pw-dump output. When objects change while it runs, pw-dump
+    prints more JSON arrays after the first one with the updates (an object
+    with ``"info": null`` was removed), so apply them in order."""
+    decoder = json.JSONDecoder()
+    objects: dict[int, dict[str, Any]] = {}
+    pos = 0
+    while True:
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+        if pos >= len(text):
+            break
+        try:
+            chunk, pos = decoder.raw_decode(text, pos)
+        except ValueError:
+            break
+        for obj in chunk if isinstance(chunk, list) else []:
+            if not isinstance(obj, dict) or "id" not in obj:
+                continue
+            if obj.get("info") is None and "type" not in obj:
+                objects.pop(obj["id"], None)
+            elif obj["id"] in objects and "type" not in obj:
+                objects[obj["id"]].update(obj)
+            else:
+                objects[obj["id"]] = obj
+    return list(objects.values())
+
+
 def pw_dump() -> list[dict[str, Any]]:
     res = host.run(["pw-dump"], timeout=10)
     if not res.ok:
         return []
-    try:
-        return json.loads(res.stdout)
-    except ValueError:
-        return []
+    return parse_dump(res.stdout)
 
 
 def list_sinks() -> list[Sink]:

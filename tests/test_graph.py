@@ -136,3 +136,16 @@ def test_preamp_suggestion():
     assert suggested_preamp_db(p) == 0.0
     p.master_eq = [EqBand(freq=60, gain_db=4.2)]
     assert suggested_preamp_db(p) == pytest.approx(-4.5)
+
+
+def test_pw_dump_with_trailing_updates():
+    from surround_tuner.engine.devices import parse_dump, parse_sinks
+
+    sink = ('{"id": 31, "type": "PipeWire:Interface:Node", "info": {"props": '
+            '{"media.class": "Audio/Sink", "node.name": "x4", "audio.position": "[FL FR]"}}}')
+    gone = ('{"id": 40, "type": "PipeWire:Interface:Node", "info": {"props": '
+            '{"media.class": "Audio/Sink", "node.name": "old"}}}')
+    text = f'[\n{sink},\n{gone}\n]\n[\n{{"id": 40, "info": null}}\n]\n'
+    sinks = parse_sinks(parse_dump(text))
+    assert [s.name for s in sinks] == ["x4"]
+    assert sinks[0].positions == ("FL", "FR")
