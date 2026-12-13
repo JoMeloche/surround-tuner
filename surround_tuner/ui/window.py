@@ -11,6 +11,7 @@ from .pages.roadmap import auto_eq_page
 from .pages.room import RoomPage
 from .pages.speakers import SpeakersPage
 from .pages.surround import SurroundPage
+from .pages.virtual3d import Virtual3DPage
 
 
 class MainWindow(Adw.ApplicationWindow):
@@ -26,6 +27,7 @@ class MainWindow(Adw.ApplicationWindow):
             BassPage(ctl),
             EqualizerPage(ctl),
             SurroundPage(ctl),
+            Virtual3DPage(ctl),
             CentrePage(ctl),
             RoomPage(ctl),
             auto_eq_page(),
