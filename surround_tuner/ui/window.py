@@ -3,11 +3,12 @@ from __future__ import annotations
 from gi.repository import Adw, Gtk
 
 from .controller import Controller
+from .pages.autoeq import AutoEqPage
 from .pages.bass import BassPage
 from .pages.centre import CentrePage
 from .pages.equalizer import EqualizerPage
 from .pages.overview import OverviewPage
-from .pages.roadmap import auto_eq_page, room_correction_page
+from .pages.roadmap import room_correction_page
 from .pages.speakers import SpeakersPage
 from .pages.surround import SurroundPage
 
@@ -27,9 +28,9 @@ class MainWindow(Adw.ApplicationWindow):
             SurroundPage(ctl),
             CentrePage(ctl),
             room_correction_page(),
-            auto_eq_page(),
+            AutoEqPage(ctl),
         ]
-        soon = {"room", "autoeq"}
+        soon = {"room"}
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         for page in self.pages:
