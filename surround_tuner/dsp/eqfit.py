@@ -30,6 +30,10 @@ class FitOptions:
     min_q: float = 0.5
     max_q: float = 8.0
     tolerance_db: float = 1.0
+    # Optionally keep bands broad above a frequency: a narrow band there
+    # corrects what one microphone position heard, not what you hear.
+    max_q_high: float | None = None
+    high_from_hz: float = 300.0
 
 
 def target_curve(grid: np.ndarray, kind: str = "flat") -> np.ndarray:
@@ -55,10 +59,24 @@ def target_curve(grid: np.ndarray, kind: str = "flat") -> np.ndarray:
     raise ValueError(f"unknown target: {kind}")
 
 
-def _bands_response(bands: list[EqBand], grid: np.ndarray) -> np.ndarray:
+def _band_response(b: EqBand, grid: np.ndarray, cache: dict | None = None) -> np.ndarray:
+    key = (b.kind, b.freq, b.q, b.gain_db)
+    if cache is not None and key in cache:
+        return cache[key]
+    r = biquad.response_db(biquad.design(b.kind, b.freq, b.q, b.gain_db, RATE), grid, RATE)
+    if cache is not None:
+        if len(cache) > 20000:
+            cache.clear()
+        cache[key] = r
+    return r
+
+
+def _bands_response(bands: list[EqBand], grid: np.ndarray, cache: dict | None = None) -> np.ndarray:
+    """Sum of the bands' responses in dB. ``cache`` (one per grid) saves
+    recomputing bands the fit didn't change."""
     total = np.zeros(len(grid))
     for b in bands:
-        total += biquad.response_db(biquad.design(b.kind, b.freq, b.q, b.gain_db, RATE), grid, RATE)
+        total += _band_response(b, grid, cache)
     return total
 
 
@@ -78,22 +96,72 @@ def _q_from_width(grid: np.ndarray, residual: np.ndarray, idx: int) -> float:
 
 def _clamp(band: EqBand, opt: FitOptions) -> None:
     band.freq = float(min(opt.f_hi, max(opt.f_lo, band.freq)))
-    band.q = float(min(opt.max_q, max(opt.min_q, band.q)))
+    max_q = opt.max_q
+    if opt.max_q_high is not None and band.freq > opt.high_from_hz:
+        max_q = min(max_q, opt.max_q_high)
+    band.q = float(min(max_q, max(opt.min_q, band.q)))
     band.gain_db = float(min(opt.max_boost_db, max(opt.max_cut_db, band.gain_db)))
 
 
-def _cost(bands, grid, wanted, weight) -> float:
-    err = wanted - _bands_response(bands, grid)
-    return float(np.sum(weight * err * err))
+# Cost of 1 dB of band gain, relative to 1 dB² of error at every point. Small,
+# so it only decides between fits that are about equally good: it stops
+# bands from fighting each other (a boost and a cut on the same spot) and
+# drops bands that hardly help.
+GAIN_COST = 0.1
+FIGHT_COST = 0.1
+
+
+def _cost(bands, grid, wanted, weight, opt: FitOptions, cache: dict | None = None) -> float:
+    eq = _bands_response(bands, grid, cache)
+    err = wanted - eq
+    # The limits apply to the total, not to each band: two +3 dB bands on
+    # the same spot are a +6 dB boost.
+    over = np.clip(eq - opt.max_boost_db, 0, None) + np.clip(opt.max_cut_db - eq, 0, None)
+    n = len(grid)
+    return float(np.sum(weight * err * err) + 100.0 * np.sum(over * over)
+                 + GAIN_COST * n * sum(abs(b.gain_db) for b in bands)
+                 + FIGHT_COST * n * _fighting(bands))
+
+
+def _fighting(bands) -> float:
+    """dB of boost and cut that overlap: a cut with boosts on its flanks
+    builds a narrower filter than ``max_q`` allows, out of bands that mostly
+    cancel each other."""
+    total = 0.0
+    for i, a in enumerate(bands):
+        for b in bands[i + 1:]:
+            if a.gain_db * b.gain_db >= 0:
+                continue
+            near = 1.0 - abs(math.log2(a.freq / b.freq)) / 0.5
+            if near > 0:
+                total += near * min(abs(a.gain_db), abs(b.gain_db))
+    return total
+
+
+def _alignment(diff: np.ndarray, opt: FitOptions) -> float:
+    """The level the response is aligned to the target by.
+
+    A plain mean is dragged around by what the fit won't correct anyway: a
+    speaker rolling off at the bottom of the range, or deep cancellation
+    dips. Either makes the rest of the response look too loud, so the fit
+    ends up cutting everything. Align on the part of the response that is
+    within reach of the EQ instead: the median, then the mean of the points
+    that are not far below it.
+    """
+    centre = float(np.median(diff))
+    # diff is target - response, so a dip or roll-off shows as a large
+    # positive diff.
+    near = diff <= centre - opt.max_cut_db / 2
+    return float(np.mean(diff[near])) if near.any() else centre
 
 
 def fit(grid: np.ndarray, response_db: np.ndarray, target_db: np.ndarray | None = None,
         options: FitOptions | None = None) -> list[EqBand]:
     """Return peaking bands that move ``response_db`` toward ``target_db``.
 
-    The response is first aligned to the target by its average level inside
-    the fitting range, so only the shape is corrected (level is handled
-    separately).
+    The response is first aligned to the target by its level inside the
+    fitting range (see ``_alignment``), so only the shape is corrected
+    (level is handled separately).
     """
     opt = options or FitOptions()
     grid = np.asarray(grid, dtype=float)
@@ -104,23 +172,32 @@ def fit(grid: np.ndarray, response_db: np.ndarray, target_db: np.ndarray | None 
         return []
     g = grid[sel]
     diff = (target_db - response_db)[sel]
-    diff = diff - np.mean(diff)
+    diff = diff - _alignment(diff, opt)
     # Clip what we ask for: deep dips are not worth chasing.
     wanted = np.clip(diff, opt.max_cut_db, opt.max_boost_db)
     weight = np.ones_like(g)
 
+    cache: dict = {}
     bands: list[EqBand] = []
     for _ in range(opt.max_bands):
-        residual = wanted - _bands_response(bands, g)
-        idx = int(np.argmax(np.abs(residual)))
-        if abs(residual[idx]) < opt.tolerance_db:
+        eq = _bands_response(bands, g, cache)
+        residual = wanted - eq
+        # Where the EQ is already at its limit, another band can't help.
+        stuck = ((residual > 0) & (eq >= opt.max_boost_db - 0.1)) | ((residual < 0) & (eq <= opt.max_cut_db + 0.1))
+        idx = int(np.argmax(np.where(stuck, 0.0, np.abs(residual))))
+        if abs(residual[idx]) < opt.tolerance_db or stuck[idx]:
             break
         band = EqBand(kind="peaking", freq=float(g[idx]), q=_q_from_width(g, residual, idx),
                       gain_db=float(residual[idx]))
         _clamp(band, opt)
         bands.append(band)
-        _refine(bands, g, wanted, weight, opt)
+        _refine(bands, g, wanted, weight, opt, cache=cache)
 
+    for _ in range(3):
+        if not _merge_stacked(bands, opt):
+            break
+        _refine(bands, g, wanted, weight, opt, cache=cache)
+    _merge_stacked(bands, opt)
     bands = [b for b in bands if abs(b.gain_db) >= 0.3]
     for b in bands:
         b.freq = float(round(b.freq))
@@ -129,13 +206,38 @@ def fit(grid: np.ndarray, response_db: np.ndarray, target_db: np.ndarray | None 
     return sorted(bands, key=lambda b: b.freq)
 
 
-def _refine(bands: list[EqBand], grid, wanted, weight, opt: FitOptions, rounds: int = 3) -> None:
+def _merge_stacked(bands: list[EqBand], opt: FitOptions) -> bool:
+    """Merge bands of the same sign within 1/12 octave of each other into one:
+    a stack of bands on one spot does the work of a single band (or gets
+    round the per-band limits, which the cost already stops at the total)."""
+    merged = False
+    i = 0
+    while i < len(bands):
+        j = i + 1
+        while j < len(bands):
+            a, b = bands[i], bands[j]
+            if a.gain_db * b.gain_db > 0 and abs(math.log2(a.freq / b.freq)) < 1 / 12:
+                w = abs(a.gain_db) + abs(b.gain_db)
+                a.freq = math.exp((abs(a.gain_db) * math.log(a.freq) + abs(b.gain_db) * math.log(b.freq)) / w)
+                a.q = math.exp((abs(a.gain_db) * math.log(a.q) + abs(b.gain_db) * math.log(b.q)) / w)
+                a.gain_db += b.gain_db
+                _clamp(a, opt)
+                del bands[j]
+                merged = True
+            else:
+                j += 1
+        i += 1
+    return merged
+
+
+def _refine(bands: list[EqBand], grid, wanted, weight, opt: FitOptions, rounds: int = 3,
+            cache: dict | None = None) -> None:
     """Coordinate descent on every band's frequency, gain and Q."""
     steps = {"freq": 1.06, "gain_db": 0.5, "q": 1.15}
     for _ in range(rounds):
         for band in bands:
             for attr, step in steps.items():
-                best = _cost(bands, grid, wanted, weight)
+                best = _cost(bands, grid, wanted, weight, opt, cache)
                 for _ in range(6):
                     improved = False
                     for direction in (1, -1):
@@ -145,7 +247,7 @@ def _refine(bands: list[EqBand], grid, wanted, weight, opt: FitOptions, rounds: 
                         else:
                             setattr(band, attr, old * (step if direction > 0 else 1 / step))
                         _clamp(band, opt)
-                        cost = _cost(bands, grid, wanted, weight)
+                        cost = _cost(bands, grid, wanted, weight, opt, cache)
                         if cost < best - 1e-9:
                             best = cost
                             improved = True
