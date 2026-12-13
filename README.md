@@ -2,13 +2,17 @@
 
 A modern Linux audio app that brings Sound Blaster–style features to any 7.1 speaker setup, built first for the **Creative Sound Blaster X4**, whose own control software doesn't run on Linux. It runs on top of **PipeWire**, so it works with every app without any per-app setup.
 
-> Status: early but working. The core audio features are in; room correction and auto EQ come next.
+> Status: early but working. The core audio features and Virtual 3D are in; room correction and auto EQ come next.
 
 ![Overview](docs/screenshots/overview.png)
 
 | Speakers | Equalizer |
 |---|---|
 | ![Speakers](docs/screenshots/speakers.png) | ![Equalizer](docs/screenshots/eq.png) |
+
+| 3D Sound |
+|---|
+| ![3D Sound](docs/screenshots/virtual3d.png) |
 
 ## Features
 
@@ -23,7 +27,7 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 | Test noise per speaker | ✅ |
 | **Room correction** with a microphone: measures each speaker's level, distance and in-room response, then corrects them. Supports mic calibration files and averaging several seats | ✅ |
 | **Auto EQ**: load a speaker's measured response (FRD/CSV/REW) and fit an EQ to a flat, house or Harman target, or pick any of 8,800+ headphones from the AutoEq database | ✅ |
-| Atmos-style height virtualisation (real Dolby Atmos decoding is proprietary) | 🔭 later |
+| **Virtual 3D** (Atmos-style): four virtual height speakers above your front and rear pairs, a wider sound stage, and voices lifted toward the screen. Real Dolby Atmos decoding is proprietary, so this is open height virtualisation | ✅ |
 | Android TV | 🔭 later |
 
 ## Install on Bazzite (or any Linux with Flatpak)
@@ -58,6 +62,7 @@ flatpak run org.flatpak.Builder --user --install --force-clean \
 4. **Bass**: keep redirection on and set the crossover (80 Hz suits most small speakers).
 5. **TV centre** (optional): choose the TV's HDMI output and raise the delay until voices line up.
 6. **Room correction** (optional, needs a microphone): put the mic at your seat at ear height, pick it on the Room correction page and press **Start measuring**. Every speaker plays a short sweep (about 5 seconds each). Levels, distances and EQ are then set automatically. Measure 2 or 3 more spots around your seat with **Another position** to average them. Use the **Room correction** switch to compare before and after.
+7. **3D Sound** (optional): turn on Virtual 3D and pick a preset (Movies, Music or Games), then adjust Height and Width by ear.
 
 Changes apply instantly. The processing keeps running when you close the window, and starts again when you log in. Turn it off with the switch on the Overview page.
 
@@ -66,6 +71,7 @@ Changes apply instantly. The processing keeps running when you close the window,
 - The app writes a PipeWire config to `~/.config/surround-tuner/engine.conf` and runs it as its own small PipeWire process, the systemd user service `surround-tuner-engine.service`. It creates a virtual 7.1 device called **Surround Tuner**; apps play into it, and the processed sound goes to your sound card. Your main PipeWire server is never restarted.
 - The DSP is PipeWire's built-in **filter-chain**: per channel a copy → crossover → EQ → delay → gain → polarity chain, plus a bass mixer for the subwoofer. Moving a slider updates the running graph live (`pw-cli set-param`), with no dropouts.
 - **Upmixing** uses PipeWire's own channel mixer, enabled for every stereo stream with a drop-in in `~/.config/pipewire/{client,client-rt,pipewire-pulse}.conf.d/90-surround-tuner-upmix.conf`. Apps that were already playing pick it up after a restart.
+- **Virtual 3D** is a stage at the start of the graph. Each pair's side signal (L − R) is played again through an *elevation filter* (from the Brown & Duda pinna model plus Blauert's 8 kHz "above" band), decorrelated and delayed 4 ms like a ceiling reflection, which creates four virtual height speakers. Width is first-order crosstalk cancellation on the side signal only, so voices in the middle stay put. Lift is a gentle elevation filter on the front three. The filters are generated once into `~/.config/surround-tuner/virtual3d/`, and every amount is a live mixer gain.
 - **TV as centre** adds a PipeWire combine-stream sink that sends 7 channels to the sound card and the centre to the TV.
 - Settings are saved in `~/.config/surround-tuner/profile.json`.
 

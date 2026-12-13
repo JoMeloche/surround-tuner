@@ -5,6 +5,9 @@ Speaker mode, per channel::
     input -> copy -> [LR4 high-pass] -> master EQ -> speaker EQ -> delay -> gain -> [invert] -> output
                   \\-> [LR4 low-pass] --------------------------------> bass mixer -> LFE chain
 
+With Virtual 3D on, a stage between the inputs and these chains adds the
+virtual height speakers, width and lift (see ``virtual3d.py``).
+
 Headphone mode convolves each of the 7 main channels with a left-ear and a
 right-ear impulse response (HRIR) and mixes them into a binaural stereo pair.
 
@@ -23,6 +26,7 @@ from typing import Any
 
 from ..dsp import biquad
 from ..model import CHANNELS, MAIN_CHANNELS, MODE_HEADPHONES, EqBand, Profile
+from . import virtual3d
 
 MAX_DELAY_S = 1.0
 
@@ -140,8 +144,23 @@ def _add_lr4(g: Graph, cur: str, prefix: str, kind: str, freq: float) -> str:
     return g.chain(cur, f"{prefix}2", "bq_raw", config=cfg)
 
 
-def build_speaker_graph(p: Profile) -> Graph:
+def _add_inputs(g: Graph, p: Profile, v3_path: str, with_width: bool) -> dict[str, str]:
+    """One copy node per input channel, then Virtual 3D if it is on. Returns
+    the port each channel's processing starts from."""
+    sources = {}
+    for ch in CHANNELS:
+        n = ch.lower()
+        g.add(f"in_{n}", "copy")
+        g.inputs.append(f"in_{n}:In")
+        sources[ch] = f"in_{n}:Out"
+    if p.virtual3d.enabled and v3_path:
+        sources = virtual3d.add_stage(g, p.virtual3d, sources, v3_path, with_width=with_width)
+    return sources
+
+
+def build_speaker_graph(p: Profile, v3_path: str = "") -> Graph:
     g = Graph()
+    sources = _add_inputs(g, p, v3_path, with_width=True)
     delays = p.channel_delays_s()
     lfe = p.speakers["LFE"]
     bass_on = p.bass.enabled and lfe.enabled
@@ -155,9 +174,7 @@ def build_speaker_graph(p: Profile) -> Graph:
     for ch in CHANNELS:
         n = ch.lower()
         spk = p.speakers[ch]
-        g.add(f"in_{n}", "copy")
-        g.inputs.append(f"in_{n}:In")
-        cur = f"in_{n}:Out"
+        cur = sources[ch]
 
         level = spk.level_db + p.preamp_db
         if ch == "LFE":
@@ -190,8 +207,11 @@ def build_speaker_graph(p: Profile) -> Graph:
     return g
 
 
-def build_headphone_graph(p: Profile, hrir_path: str) -> Graph:
+def build_headphone_graph(p: Profile, hrir_path: str, v3_path: str = "") -> Graph:
     g = Graph(channels_out=("FL", "FR"))
+    # Headphones have no crosstalk to cancel, so Virtual 3D brings height
+    # and lift only.
+    sources = _add_inputs(g, p, v3_path, with_width=False)
     ear_mix = {"l": "mix_l", "r": "mix_r"}
     for name in ear_mix.values():
         ctrl = {}
@@ -203,9 +223,7 @@ def build_headphone_graph(p: Profile, hrir_path: str) -> Graph:
 
     for i, ch in enumerate(CHANNELS):
         n = ch.lower()
-        g.add(f"in_{n}", "copy")
-        g.inputs.append(f"in_{n}:In")
-        src = f"in_{n}:Out"
+        src = sources[ch]
         if ch == "LFE":
             g.link(src, f"mix_l:In {i + 1}")
             g.link(src, f"mix_r:In {i + 1}")
@@ -226,10 +244,11 @@ def build_headphone_graph(p: Profile, hrir_path: str) -> Graph:
     return g
 
 
-def build_graph(p: Profile, hrir_path: str = "") -> Graph:
+def build_graph(p: Profile, hrir_path: str = "", v3_path: str = "") -> Graph:
+    """``v3_path`` is the Virtual 3D kernel file; without it Virtual 3D is left out."""
     if p.mode == MODE_HEADPHONES:
-        return build_headphone_graph(p, hrir_path)
-    return build_speaker_graph(p)
+        return build_headphone_graph(p, hrir_path, v3_path)
+    return build_speaker_graph(p, v3_path)
 
 
 def total_eq_response(bands: list[EqBand], freqs, rate: float = 48000.0):

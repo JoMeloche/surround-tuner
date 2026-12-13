@@ -153,6 +153,23 @@ class RoomCorrection:
     sweep_level_db: float = -12.0
 
 
+@dataclass
+class Virtual3D:
+    """Atmos-style 3D sound on the speakers you have: four virtual height
+    speakers above the front and rear pairs, a wider sound stage, and the
+    front stage lifted toward the screen. Amounts go from 0 to 1."""
+
+    enabled: bool = False
+    height: float = 0.5
+    # How high the virtual height speakers sit, in degrees above ear level.
+    elevation_deg: float = 45.0
+    # Side speakers also feed the virtual height speakers, as in film mixes
+    # where overhead sound pans through the sides.
+    side_to_height: float = 0.5
+    width: float = 0.35
+    lift: float = 0.25
+
+
 def default_speakers() -> dict[str, Speaker]:
     distances = {"FL": 2.5, "FR": 2.5, "FC": 2.4, "LFE": 2.5, "RL": 2.0, "RR": 2.0, "SL": 1.5, "SR": 1.5}
     return {
@@ -175,6 +192,7 @@ class Profile:
     headphones: Headphones = field(default_factory=Headphones)
     centre: CentreOutput = field(default_factory=CentreOutput)
     room: RoomCorrection = field(default_factory=RoomCorrection)
+    virtual3d: Virtual3D = field(default_factory=Virtual3D)
 
     # ---- derived values -------------------------------------------------
 
@@ -220,6 +238,7 @@ class Profile:
             "headphones": Headphones,
             "centre": CentreOutput,
             "room": RoomCorrection,
+            "virtual3d": Virtual3D,
         }
         parts = {k: _from_dict(c, data.pop(k, None)) for k, c in nested.items()}
         profile = _from_dict(cls, data)
