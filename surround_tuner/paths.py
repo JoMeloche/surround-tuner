@@ -51,3 +51,11 @@ def upmix_dropin_paths() -> list[Path]:
     # client-rt.conf is what native clients read on PipeWire < 1.2; newer
     # versions read client.conf. pipewire-pulse covers PulseAudio apps.
     return [base / d / name for d in ("client.conf.d", "client-rt.conf.d", "pipewire-pulse.conf.d")]
+
+
+def measurement_dir() -> Path:
+    return app_dir() / "measurements"
+
+
+def measurement_path() -> Path:
+    return measurement_dir() / "latest.json"
