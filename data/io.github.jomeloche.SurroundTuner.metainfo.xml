@@ -30,6 +30,15 @@
   <url type="bugtracker">https://github.com/jomeloche/surround-tuner/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.1" date="2026-12-13">
+      <description>
+        <ul>
+          <li>Auto EQ and room correction work together: room correction re-fits on top of Auto EQ, so nothing is corrected twice</li>
+          <li>The Auto EQ page shows your room measurement and the combined result</li>
+          <li>Headphone corrections no longer change the speaker EQ</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-13">
       <description>
         <ul>

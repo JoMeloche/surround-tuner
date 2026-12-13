@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1 (2026-12-13)
+
+### Changed
+- **Auto EQ and room correction now work together.** Auto EQ becomes each speaker's own correction, and room correction re-fits on top of it automatically, so nothing is corrected twice. When you have a room measurement, room correction handles the room below the handover frequency (500 Hz by default) and Auto EQ handles the speaker above it. Speaker levels stay matched when you add or remove an Auto EQ correction.
+- The Auto EQ page shows your room measurement straight away, with a chart of the speaker, the room and the combined result before you apply anything. The Room correction page shows the Auto EQ curve too.
+- Auto EQ for speakers can be removed again, per speaker or for all of them.
+
+### Fixed
+- Headphone corrections from the AutoEq database no longer change the speaker EQ. They only apply on headphones.
+- The Room correction page could fail to open when a saved measurement existed.
+
 ## 0.2.0 (2026-12-13)
 
 ### New

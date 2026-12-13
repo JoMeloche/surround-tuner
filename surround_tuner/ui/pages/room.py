@@ -111,7 +111,7 @@ class RoomPage(Page):
         self.results.add(self.summary)
         self.add(self.results)
 
-        tune = Adw.PreferencesGroup(title="Correction settings",
+        tune = self.tune = Adw.PreferencesGroup(title="Correction settings",
                                     description="Changes here re-fit the EQ from the saved measurement.")
         tune.add(self.combo("Target", "", [("flat", "Flat"), ("house", "Warm (house curve)")],
                             lambda: rc().target, lambda v: self._refit(setattr(rc(), "target", v))))
@@ -122,7 +122,6 @@ class RoomPage(Page):
                            lambda v: self._refit(setattr(rc(), "max_freq_hz", v))))
         tune.add(self.spin("Bands per speaker", "", 1, 12, 1, 0, lambda: rc().max_bands,
                            lambda v: self._refit(setattr(rc(), "max_bands", int(v)))))
-        self.tune = tune
         self.add(tune)
 
         self._load_sources()
@@ -254,10 +253,7 @@ class RoomPage(Page):
     def _refit(self, _ignored=None) -> None:
         if self.room is None:
             return
-        for ch, data in self.room.channels.items():
-            if data.snr_db >= measure.MIN_SNR_DB:
-                _, _, bands = measure.correction_for(self.profile, self.room, ch)
-                self.profile.speakers[ch].room_eq = bands
+        measure.refit_room_eq(self.profile, self.room)
         self._show_results()
 
     # ---- results ------------------------------------------------------------------
@@ -293,7 +289,10 @@ class RoomPage(Page):
                 sub = f"Not used: the mic barely heard it ({d.snr_db:.0f} dB above noise)"
             else:
                 sub = (f"Level {spk.level_db:+.1f} dB · {spk.distance_m:.2f} m · "
-                       f"{len(spk.room_eq)} EQ band{'s' if len(spk.room_eq) != 1 else ''}")
+                       f"{len(spk.room_eq)} room EQ band{'s' if len(spk.room_eq) != 1 else ''}")
+                if spk.speaker_eq:
+                    sub += (f" below {self.profile.room.handover_hz:.0f} Hz, on top of Auto EQ "
+                            f"({len(spk.speaker_eq)} bands)")
             row = Adw.ActionRow(title=CHANNEL_LABELS[ch], subtitle=sub)
             self.summary.append(row)
         self._draw_curve()
@@ -301,9 +300,9 @@ class RoomPage(Page):
     def _draw_curve(self) -> None:
         if not self.room or self.channel not in self.room.channels:
             return
-        response, target, _ = measure.correction_for(self.profile, self.room, self.channel)
-        bands = self.profile.speakers[self.channel].room_eq
-        after = eqfit.predicted(measure.GRID, response, bands)
+        c = measure.correction_for(self.profile, self.room, self.channel)
+        c.bands = self.profile.speakers[self.channel].room_eq
+        after = eqfit.predicted(measure.GRID, c.with_speaker, c.bands)
         # EqCurve draws on its own frequency points; resample onto them.
         f = self.curve._freqs
         lg = np.log(measure.GRID)
@@ -311,9 +310,12 @@ class RoomPage(Page):
         def on_curve(y):
             return np.interp(np.log(f), lg, y)
 
-        self.curve.background_curves = [
-            (on_curve(response), theme.WARM, "Measured"),
-            (on_curve(target), theme.fg(0.5)[:3], "Target"),
+        curves = [(on_curve(c.measured), theme.WARM, "Measured")]
+        if self.profile.speakers[self.channel].speaker_eq:
+            curves.append((on_curve(c.with_speaker), theme.ACCENT_2, "With Auto EQ"))
+        curves += [
+            (on_curve(c.target), theme.fg(0.5)[:3], "Target"),
             (on_curve(after), theme.ACCENT, "Corrected"),
         ]
+        self.curve.background_curves = curves
         self.curve.queue_draw()

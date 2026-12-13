@@ -1,4 +1,4 @@
-project('surround-tuner', version: '0.2.0', meson_version: '>= 0.62.0')
+project('surround-tuner', version: '0.2.1', meson_version: '>= 0.62.0')
 
 app_id = 'io.github.jomeloche.SurroundTuner'
 python = import('python').find_installation('python3')
