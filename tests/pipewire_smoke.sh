@@ -10,11 +10,11 @@ pipewire >/dev/null 2>&1 &
 pw=$!
 trap 'kill $pw 2>/dev/null || true; pkill -f "pipewire -c $work" || true' EXIT
 sleep 1
-for kind in speakers speakers-tv headphones; do
+for kind in speakers speakers-tv headphones speakers-3d headphones-3d; do
   python3 - "$kind" "$work" <<'PY'
 import sys
 from pathlib import Path
-from surround_tuner.dsp import hrir
+from surround_tuner.dsp import hrir, virtual3d
 from surround_tuner.engine.graph import build_graph
 from surround_tuner.engine.pwconfig import engine_config
 from surround_tuner.model import EqBand, Profile
@@ -24,10 +24,14 @@ p.master_eq = [EqBand(freq=100, gain_db=3), EqBand(kind="highshelf", freq=8000, 
 p.speakers["RL"].invert = True
 if kind == "speakers-tv":
     p.centre.device = "fake_tv"
-if kind == "headphones":
+if kind.startswith("headphones"):
     p.mode = "headphones"
     hrir.write_wav_float(work / "hrir.wav", hrir.generate(), 48000)
-(work / f"{kind}.conf").write_text(engine_config(p, build_graph(p, str(work / "hrir.wav"))))
+v3 = ""
+if kind.endswith("-3d"):
+    p.virtual3d.enabled = True
+    v3 = str(virtual3d.ensure_kernels(work, 45))
+(work / f"{kind}.conf").write_text(engine_config(p, build_graph(p, str(work / "hrir.wav"), v3)))
 PY
   pipewire -c "$work/$kind.conf" >"$work/$kind.log" 2>&1 &
   eng=$!
@@ -36,5 +40,6 @@ PY
     echo "FAIL: $kind config did not create the sink"; cat "$work/$kind.log"; exit 1
   fi
   echo "ok: $kind"
+  if grep -qiE "error|failed" "$work/$kind.log"; then echo "FAIL: $kind logged errors"; cat "$work/$kind.log"; exit 1; fi
   kill $eng; wait $eng 2>/dev/null || true
 done

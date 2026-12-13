@@ -59,15 +59,11 @@ class SurroundPage(Page):
                              lambda: hp().lfe_gain_db, lambda v: setattr(hp(), "lfe_gain_db", v)))
         self.add(phones)
 
-        height = Adw.PreferencesGroup(title="3D height (Atmos-style)")
-        row = Adw.ActionRow(
-            title="Coming later",
-            subtitle="Dolby Atmos decoding is proprietary and not available on Linux. The plan is "
-                     "open height virtualisation for your 7.1 speakers instead.",
-        )
-        row.add_prefix(Gtk.Image.new_from_icon_name("st-surround-symbolic"))
-        height.add(row)
-        self.add(height)
+        more = Adw.PreferencesGroup()
+        more.add(self.button_row("3D height and width", "Atmos-style virtual height speakers, on the 3D Sound page",
+                                 "Open", lambda: self.get_root().show_page("virtual3d"),
+                                 icon="st-3d-symbolic"))
+        self.add(more)
         self._sync_hrir()
 
     def _sync_hrir(self) -> None:
