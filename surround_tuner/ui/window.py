@@ -3,11 +3,11 @@ from __future__ import annotations
 from gi.repository import Adw, Gtk
 
 from .controller import Controller
+from .pages.autoeq import AutoEqPage
 from .pages.bass import BassPage
 from .pages.centre import CentrePage
 from .pages.equalizer import EqualizerPage
 from .pages.overview import OverviewPage
-from .pages.roadmap import auto_eq_page
 from .pages.room import RoomPage
 from .pages.speakers import SpeakersPage
 from .pages.surround import SurroundPage
@@ -30,9 +30,9 @@ class MainWindow(Adw.ApplicationWindow):
             Virtual3DPage(ctl),
             CentrePage(ctl),
             RoomPage(ctl),
-            auto_eq_page(),
+            AutoEqPage(ctl),
         ]
-        soon = {"autoeq"}
+        soon: set[str] = set()
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         for page in self.pages:

@@ -26,7 +26,7 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 | **Headphone virtual 7.1** (built-in HRIR, or any HeSuVi `hrir.wav`) | ✅ |
 | Test noise per speaker | ✅ |
 | **Room correction** with a microphone: measures each speaker's level, distance and in-room response, then corrects them. Supports mic calibration files and averaging several seats | ✅ |
-| Auto EQ from a known speaker or headphone response | 🔜 |
+| **Auto EQ**: load a speaker's measured response (FRD/CSV/REW) and fit an EQ to a flat, house or Harman target, or pick any of 8,800+ headphones from the AutoEq database | ✅ |
 | **Virtual 3D** (Atmos-style): four virtual height speakers above your front and rear pairs, a wider sound stage, and voices lifted toward the screen. Real Dolby Atmos decoding is proprietary, so this is open height virtualisation | ✅ |
 | Android TV | 🔭 later |
 

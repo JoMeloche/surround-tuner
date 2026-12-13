@@ -12,6 +12,8 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
+  # Download headphone profiles from the AutoEq database.
+  - --share=network
   # PipeWire access (device list, live parameter changes, test sounds).
   - --filesystem=xdg-run/pipewire-0
   - --socket=pulseaudio
