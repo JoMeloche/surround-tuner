@@ -7,7 +7,8 @@ from .pages.bass import BassPage
 from .pages.centre import CentrePage
 from .pages.equalizer import EqualizerPage
 from .pages.overview import OverviewPage
-from .pages.roadmap import auto_eq_page, room_correction_page
+from .pages.roadmap import auto_eq_page
+from .pages.room import RoomPage
 from .pages.speakers import SpeakersPage
 from .pages.surround import SurroundPage
 from .pages.tv_input import TvInputPage
@@ -30,10 +31,10 @@ class MainWindow(Adw.ApplicationWindow):
             Virtual3DPage(ctl),
             CentrePage(ctl),
             TvInputPage(ctl),
-            room_correction_page(),
+            RoomPage(ctl),
             auto_eq_page(),
         ]
-        soon = {"room", "autoeq"}
+        soon = {"autoeq"}
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         for page in self.pages:

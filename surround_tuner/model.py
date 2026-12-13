@@ -80,13 +80,17 @@ class Speaker:
     distance_m: float = 2.5
     invert: bool = False
     eq: list[EqBand] = field(default_factory=list)
+    # Filled in by room correction; kept apart from the user's own EQ.
+    room_eq: list[EqBand] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Speaker":
         data = dict(data)
-        eq = [EqBand.from_dict(b) for b in data.pop("eq", [])]
+        eq = [EqBand.from_dict(b) for b in data.pop("eq", None) or []]
+        room_eq = [EqBand.from_dict(b) for b in data.pop("room_eq", None) or []]
         spk = _from_dict(cls, data)
         spk.eq = eq
+        spk.room_eq = room_eq
         return spk
 
 
@@ -133,6 +137,20 @@ class CentreOutput:
     # TVs process audio and usually play it later than the speakers. The other
     # channels are delayed by this amount so everything lines up.
     latency_ms: float = 0.0
+
+
+@dataclass
+class RoomCorrection:
+    """Settings for microphone room correction. The measured responses live
+    in their own file (see ``paths.measurement_path``)."""
+
+    enabled: bool = False
+    target: str = "flat"  # "flat" or "house"
+    max_boost_db: float = 3.0
+    max_freq_hz: float = 16000.0
+    max_bands: int = 8
+    mic_calibration: str | None = None
+    sweep_level_db: float = -12.0
 
 
 @dataclass
@@ -193,6 +211,7 @@ class Profile:
     upmix: Upmix = field(default_factory=Upmix)
     headphones: Headphones = field(default_factory=Headphones)
     centre: CentreOutput = field(default_factory=CentreOutput)
+    room: RoomCorrection = field(default_factory=RoomCorrection)
     virtual3d: Virtual3D = field(default_factory=Virtual3D)
     external_input: ExternalInput = field(default_factory=ExternalInput)
 
@@ -239,6 +258,7 @@ class Profile:
             "upmix": Upmix,
             "headphones": Headphones,
             "centre": CentreOutput,
+            "room": RoomCorrection,
             "virtual3d": Virtual3D,
             "external_input": ExternalInput,
         }

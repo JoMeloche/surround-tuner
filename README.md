@@ -26,7 +26,7 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 | **TV input**: play your TV, PS5, Switch or TV apps through the speakers via the X4's optical in, with upmix, bass redirection and EQ ([setup](docs/tv-input.md)) | ✅ |
 | **Headphone virtual 7.1** (built-in HRIR, or any HeSuVi `hrir.wav`) | ✅ |
 | Test noise per speaker | ✅ |
-| Room correction with a microphone | 🔜 next |
+| **Room correction** with a microphone: measures each speaker's level, distance and in-room response, then corrects them. Supports mic calibration files and averaging several seats | ✅ |
 | Auto EQ from a known speaker or headphone response | 🔜 |
 | **Virtual 3D** (Atmos-style): four virtual height speakers above your front and rear pairs, a wider sound stage, and voices lifted toward the screen. Real Dolby Atmos decoding is proprietary, so this is open height virtualisation | ✅ |
 | Android TV | 🔭 later |
@@ -62,8 +62,9 @@ flatpak run org.flatpak.Builder --user --install --force-clean \
 3. **Speakers**: click each speaker, set its distance from your seat, then use **Test noise** to match the levels. Turn off speakers you don't have.
 4. **Bass**: keep redirection on and set the crossover (80 Hz suits most small speakers).
 5. **TV centre** (optional): choose the TV's HDMI output and raise the delay until voices line up.
-6. **3D Sound** (optional): turn on Virtual 3D and pick a preset (Movies, Music or Games), then adjust Height and Width by ear.
-7. **TV input** (optional): play the TV's sound through your speakers. See [TV input setup](docs/tv-input.md).
+6. **Room correction** (optional, needs a microphone): put the mic at your seat at ear height, pick it on the Room correction page and press **Start measuring**. Every speaker plays a short sweep (about 5 seconds each). Levels, distances and EQ are then set automatically. Measure 2 or 3 more spots around your seat with **Another position** to average them. Use the **Room correction** switch to compare before and after.
+7. **3D Sound** (optional): turn on Virtual 3D and pick a preset (Movies, Music or Games), then adjust Height and Width by ear.
+8. **TV input** (optional): play the TV's sound through your speakers. See [TV input setup](docs/tv-input.md).
 
 Changes apply instantly. The processing keeps running when you close the window, and starts again when you log in. Turn it off with the switch on the Overview page.
 
