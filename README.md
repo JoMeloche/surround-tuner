@@ -2,7 +2,7 @@
 
 A modern Linux audio app that brings Sound Blaster–style features to any 7.1 speaker setup, built first for the **Creative Sound Blaster X4**, whose own control software doesn't run on Linux. It runs on top of **PipeWire**, so it works with every app without any per-app setup.
 
-> Status: early but working. The core audio features and Virtual 3D are in; room correction and auto EQ come next.
+> Status: early but working. Upmix, bass redirection, Virtual 3D, room correction and Auto EQ are all in.
 
 ![Overview](docs/screenshots/overview.png)
 
@@ -27,7 +27,7 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 | **Headphone virtual 7.1** (built-in HRIR, or any HeSuVi `hrir.wav`) | ✅ |
 | Test noise per speaker | ✅ |
 | **Room correction** with a microphone: measures each speaker's level, distance and in-room response, then corrects them. Supports mic calibration files and averaging several seats | ✅ |
-| **Auto EQ**: load a speaker's measured response (FRD/CSV/REW) and fit an EQ to a flat, house or Harman target, or pick any of 8,800+ headphones from the AutoEq database | ✅ |
+| **Auto EQ**: load a speaker's measured response (FRD/CSV/REW) and fit an EQ to a flat, house or Harman target, or pick any of 8,800+ headphones from the AutoEq database. Works together with room correction: room correction re-fits on top of it, so nothing is corrected twice | ✅ |
 | **Virtual 3D** (Atmos-style): four virtual height speakers above your front and rear pairs, a wider sound stage, and voices lifted toward the screen. Real Dolby Atmos decoding is proprietary, so this is open height virtualisation | ✅ |
 | Android TV | 🔭 later |
 
@@ -63,6 +63,7 @@ flatpak run org.flatpak.Builder --user --install --force-clean \
 4. **Bass**: keep redirection on and set the crossover (80 Hz suits most small speakers).
 5. **TV centre** (optional): choose the TV's HDMI output and raise the delay until voices line up.
 6. **Room correction** (optional, needs a microphone): put the mic at your seat at ear height, pick it on the Room correction page and press **Start measuring**. Every speaker plays a short sweep (about 5 seconds each). Levels, distances and EQ are then set automatically. Measure 2 or 3 more spots around your seat with **Another position** to average them. Use the **Room correction** switch to compare before and after.
+   If you also have your speakers' own response file, load it on the **Auto EQ** page: Auto EQ then corrects the speakers above 500 Hz and room correction re-fits for the room below that, automatically.
 7. **3D Sound** (optional): turn on Virtual 3D and pick a preset (Movies, Music or Games), then adjust Height and Width by ear.
 8. **TV input** (optional): play the TV's sound through your speakers. See [TV input setup](docs/tv-input.md).
 

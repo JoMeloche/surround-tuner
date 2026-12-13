@@ -190,6 +190,7 @@ def build_speaker_graph(p: Profile, v3_path: str = "") -> Graph:
             g.link(low, f"bass:In {k}")
             cur = _add_lr4(g, cur, f"hp_{n}_", "highpass", xover)
 
+        cur = _add_eq(g, cur, f"seq_{n}_", spk.speaker_eq)
         if p.room.enabled:
             cur = _add_eq(g, cur, f"req_{n}_", spk.room_eq)
         cur = _add_eq(g, cur, f"meq_{n}_", p.master_eq)
@@ -237,6 +238,7 @@ def build_headphone_graph(p: Profile, hrir_path: str, v3_path: str = "") -> Grap
 
     for ear in ("l", "r"):
         cur = f"{ear_mix[ear]}:Out"
+        cur = _add_eq(g, cur, f"heq_{ear}_", p.headphones.eq)
         cur = _add_eq(g, cur, f"meq_{ear}_", p.master_eq)
         cur = g.chain(cur, f"out_{ear}", "mixer", control={"Gain 1": _mixer_gain(p.preamp_db)},
                       in_port="In 1")
@@ -267,9 +269,14 @@ def suggested_preamp_db(p: Profile) -> float:
     freqs = biquad.log_frequencies(512)
     worst = 0.0
     master = total_eq_response(p.master_eq, freqs)
+    if p.mode == MODE_HEADPHONES:
+        curve = master + total_eq_response(p.headphones.eq, freqs)
+        worst = float(curve.max())
+        return -math.ceil(worst * 2) / 2 if worst > 0 else 0.0
     for spk in p.speakers.values():
         if spk.enabled:
             curve = master + total_eq_response(spk.eq, freqs) + spk.level_db
+            curve = curve + total_eq_response(spk.speaker_eq, freqs)
             if p.room.enabled:
                 curve = curve + total_eq_response(spk.room_eq, freqs)
             worst = max(worst, float(curve.max()))

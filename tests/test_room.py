@@ -5,7 +5,8 @@ from surround_tuner.dsp import biquad, eqfit, sweep
 from surround_tuner.dsp.hrir import write_wav_float
 from surround_tuner.dsp.wavio import read_wav
 from surround_tuner.engine import measure
-from surround_tuner.model import CHANNELS, Profile
+from surround_tuner.engine.graph import build_graph
+from surround_tuner.model import CHANNELS, MAIN_CHANNELS, MODE_HEADPHONES, EqBand, Profile
 
 RATE = 48000
 DISTANCES = {"FL": 3.0, "FR": 3.0, "FC": 2.8, "LFE": 3.0, "RL": 2.0, "RR": 2.1, "SL": 1.5, "SR": 1.6}
@@ -111,3 +112,99 @@ def test_graph_includes_room_eq_only_when_enabled():
     assert not any(n["name"].startswith("req_") for n in build_graph(p).nodes)
     p.room.enabled = True
     assert any(n["name"] == "req_fl_0" for n in build_graph(p).nodes)
+
+
+# ---- Auto EQ (speaker correction) and room correction together --------------
+
+# The simulated room has a 2.5 kHz dip of 5 dB. Say the speaker's own
+# response file showed the same dip, so Auto EQ boosts it.
+SPEAKER_FIX = [EqBand(freq=2500, q=2, gain_db=5)]
+
+
+@pytest.fixture
+def setup(results):
+    p = Profile()
+    p.bass.enabled = False
+    p.room.max_boost_db = 6
+    room = measure.add_results(None, results, measure.load_calibration(None), True)
+    measure.apply_to_profile(p, room)
+    return p, room
+
+
+def _boosts_above(bands, f):
+    return [b for b in bands if b.freq > f and b.gain_db > 0.5]
+
+
+def test_room_alone_corrects_the_dip(setup):
+    p, _ = setup
+    assert _boosts_above(p.speakers["FL"].room_eq, 1000)
+
+
+def test_room_eq_refits_on_top_of_speaker_eq(setup):
+    p, room = setup
+    measure.set_speaker_eq(p, room, ["FL"], SPEAKER_FIX, "speaker.frd")
+    fl = p.speakers["FL"]
+    assert fl.speaker_eq_source == "speaker.frd"
+    # Room EQ no longer touches the dip (no double boost) and keeps the
+    # room mode at 60 Hz.
+    assert all(b.freq <= p.room.handover_hz * 1.2 for b in fl.room_eq)
+    assert any(40 < b.freq < 80 and b.gain_db < -4 for b in fl.room_eq)
+    c = measure.correction_for(p, room, "FL")
+    band = (measure.GRID > 2000) & (measure.GRID < 3200)
+    assert abs(float(np.mean(c.corrected[band] - c.target[band]))) < 1.5
+    # Other speakers are untouched.
+    assert _boosts_above(p.speakers["FR"].room_eq, 1000)
+
+
+def test_speaker_eq_keeps_levels_matched(setup):
+    p, room = setup
+    before = p.speakers["FL"].level_db
+    loud = [EqBand(freq=1000, q=0.5, gain_db=4)]
+    measure.set_speaker_eq(p, room, ["FL"], loud, "x")
+    shift = measure.level_shift_db("FL", [], loud)
+    assert shift > 2
+    assert p.speakers["FL"].level_db == pytest.approx(before - shift, abs=0.5)
+    # Removing it brings the level back.
+    measure.set_speaker_eq(p, room, ["FL"], [], "")
+    assert p.speakers["FL"].level_db == pytest.approx(before, abs=0.5)
+    assert p.speakers["FL"].speaker_eq == [] and p.speakers["FL"].speaker_eq_source == ""
+
+
+def test_remeasuring_accounts_for_speaker_eq(results):
+    p = Profile()
+    p.bass.enabled = False
+    loud = [EqBand(freq=1000, q=0.5, gain_db=4)]
+    p.speakers["FL"].speaker_eq = loud
+    room = measure.add_results(None, results, measure.load_calibration(None), True)
+    measure.apply_to_profile(p, room)
+    # FR was 2 dB quieter than FL in the room, and FL now gets ~4 dB more
+    # from its speaker EQ, so FL must be turned down to match.
+    diff = p.speakers["FR"].level_db - p.speakers["FL"].level_db
+    assert diff == pytest.approx(2.0 + measure.level_shift_db("FL", [], loud), abs=0.6)
+
+
+def test_graph_places_speaker_and_headphone_eq():
+    p = Profile(output_device="x")
+    p.speakers["FL"].speaker_eq = list(SPEAKER_FIX)
+    p.headphones.eq = [EqBand(freq=100, gain_db=2)]
+    names = [n["name"] for n in build_graph(p).nodes]
+    assert "seq_fl_0" in names
+    assert not any(n.startswith("heq_") for n in names)
+    p.mode = MODE_HEADPHONES
+    names = [n["name"] for n in build_graph(p, hrir_path="/x.wav").nodes]
+    assert "heq_l_0" in names and "heq_r_0" in names
+
+
+def test_profile_round_trip_keeps_corrections():
+    p = Profile()
+    for ch in MAIN_CHANNELS:
+        p.speakers[ch].speaker_eq = list(SPEAKER_FIX)
+        p.speakers[ch].speaker_eq_source = "s.frd"
+    p.headphones.eq = [EqBand(freq=100, gain_db=2)]
+    p.headphones.eq_name = "HD 600"
+    p.room.handover_hz = 300
+    q = Profile.from_dict(p.to_dict())
+    assert q.speakers["SR"].speaker_eq[0].freq == 2500
+    assert q.speakers["SR"].speaker_eq_source == "s.frd"
+    assert isinstance(q.headphones.eq[0], EqBand) and q.headphones.eq_name == "HD 600"
+    assert q.room.handover_hz == 300

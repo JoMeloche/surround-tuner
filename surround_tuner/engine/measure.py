@@ -147,7 +147,7 @@ def add_results(room: RoomData | None, results: list[sweep.ChannelResult], calib
 
 # ---- turning measurements into settings ------------------------------------------------
 
-def fit_options(profile: Profile, channel: str) -> eqfit.FitOptions:
+def fit_options(profile: Profile, channel: str, has_speaker_eq: bool | None = None) -> eqfit.FitOptions:
     rc = profile.room
     xover = profile.bass.crossover_hz
     spk = profile.speakers[channel]
@@ -156,24 +156,79 @@ def fit_options(profile: Profile, channel: str) -> eqfit.FitOptions:
                                 max_boost_db=rc.max_boost_db)
     small = profile.bass.enabled and not spk.large
     f_lo = xover * 0.7 if small else 30.0
-    return eqfit.FitOptions(f_lo=f_lo, f_hi=rc.max_freq_hz, max_bands=rc.max_bands,
-                            max_boost_db=rc.max_boost_db)
+    f_hi = rc.max_freq_hz
+    if spk.speaker_eq if has_speaker_eq is None else has_speaker_eq:
+        # Auto EQ already corrects the speaker itself; above the handover the
+        # room correction leaves it alone.
+        f_hi = min(f_hi, rc.handover_hz)
+    f_hi = max(f_hi, f_lo * 2)
+    return eqfit.FitOptions(f_lo=f_lo, f_hi=f_hi, max_bands=rc.max_bands, max_boost_db=rc.max_boost_db)
 
 
-def correction_for(profile: Profile, room: RoomData, channel: str):
+@dataclass
+class Correction:
+    """How one speaker's corrections stack up, all on GRID in dB."""
+
+    measured: np.ndarray       # what the mic heard, levelled to 0 dB
+    with_speaker: np.ndarray   # ... with the Auto EQ speaker correction added
+    target: np.ndarray
+    bands: list                # room EQ fitted on top of the speaker correction
+    corrected: np.ndarray      # ... with both corrections
+    f_hi: float                # highest frequency room correction works on
+
+
+def speaker_eq_db(bands) -> np.ndarray:
+    return eqfit.predicted(GRID, np.zeros(len(GRID)), [b for b in bands if b.enabled])
+
+
+def correction_for(profile: Profile, room: RoomData, channel: str,
+                   speaker_eq: list | None = None) -> Correction:
+    """Fit room EQ for one channel. The speaker's Auto EQ correction (or
+    ``speaker_eq``, to preview one before applying it) is added to the
+    measurement first, so room EQ only fixes what is left."""
     data = room.channels[channel]
-    response = data.average() - data.level_db
+    spk_eq = profile.speakers[channel].speaker_eq if speaker_eq is None else speaker_eq
+    measured = data.average() - data.level_db
+    with_speaker = measured + speaker_eq_db(spk_eq)
     target = eqfit.target_curve(GRID, "flat" if channel == "LFE" else profile.room.target)
-    bands = eqfit.fit(GRID, response, target, fit_options(profile, channel))
-    return response, target, bands
+    opt = fit_options(profile, channel, bool(spk_eq))
+    bands = eqfit.fit(GRID, with_speaker, target, opt)
+    corrected = eqfit.predicted(GRID, with_speaker, bands)
+    return Correction(measured, with_speaker, target, bands, corrected, opt.f_hi)
+
+
+def usable(room: RoomData | None) -> dict[str, ChannelData]:
+    if room is None:
+        return {}
+    return {ch: d for ch, d in room.channels.items() if d.snr_db >= MIN_SNR_DB}
+
+
+def refit_room_eq(profile: Profile, room: RoomData | None) -> None:
+    """Re-fit room EQ from the saved measurement, for instance after the
+    target or a speaker's Auto EQ correction changed."""
+    for ch in usable(room):
+        profile.speakers[ch].room_eq = correction_for(profile, room, ch).bands
+
+
+def level_shift_db(channel: str, old_bands, new_bands) -> float:
+    """How much a change of speaker correction changes the loudness that
+    room correction levelled the speaker by."""
+    lo, hi = _level_band(channel)
+    old = sweep.band_level(GRID, speaker_eq_db(old_bands), lo, hi)
+    new = sweep.band_level(GRID, speaker_eq_db(new_bands), lo, hi)
+    return new - old
 
 
 def apply_to_profile(profile: Profile, room: RoomData) -> list[str]:
     """Set levels, distances and room EQ from the measurement. Returns the
     channels that were skipped because the microphone barely heard them."""
-    good = {ch: d for ch, d in room.channels.items() if d.snr_db >= MIN_SNR_DB}
+    good = usable(room)
     skipped = [ch for ch in room.channels if ch not in good]
-    mains = [d.level_db for ch, d in good.items() if ch != "LFE"]
+    # Levels are matched as they will sound, with any Auto EQ speaker
+    # correction in place.
+    heard = {ch: d.level_db + level_shift_db(ch, [], profile.speakers[ch].speaker_eq)
+             for ch, d in good.items()}
+    mains = [lvl for ch, lvl in heard.items() if ch != "LFE"]
     reference = float(np.mean(mains)) if mains else 0.0
 
     # Distances: keep the user's distance for the speaker that arrived first
@@ -184,13 +239,27 @@ def apply_to_profile(profile: Profile, room: RoomData) -> list[str]:
         for ch, d in good.items():
             profile.speakers[ch].distance_m = round(base + (d.arrival_s - good[first].arrival_s) * SPEED_OF_SOUND, 2)
 
-    for ch, d in good.items():
+    for ch in good:
         spk = profile.speakers[ch]
-        spk.level_db = round(float(np.clip(reference - d.level_db, -12, 12)) * 2) / 2
-        _, _, bands = correction_for(profile, room, ch)
-        spk.room_eq = bands
+        spk.level_db = round(float(np.clip(reference - heard[ch], -12, 12)) * 2) / 2
+        spk.room_eq = correction_for(profile, room, ch).bands
     profile.room.enabled = True
     return skipped
+
+
+def set_speaker_eq(profile: Profile, room: RoomData | None, channels, bands, source: str) -> None:
+    """Give speakers an Auto EQ correction, keep the levels room correction
+    set, and re-fit room EQ on top of it."""
+    good = usable(room)
+    for ch in channels:
+        spk = profile.speakers[ch]
+        new = [type(b)(**vars(b)) for b in bands]
+        if ch in good and profile.room.enabled:
+            shift = level_shift_db(ch, spk.speaker_eq, new)
+            spk.level_db = round(float(np.clip(spk.level_db - shift, -12, 12)) * 2) / 2
+        spk.speaker_eq = new
+        spk.speaker_eq_source = source if new else ""
+    refit_room_eq(profile, room)
 
 
 # ---- running a measurement ------------------------------------------------------------------

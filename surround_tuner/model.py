@@ -82,15 +82,22 @@ class Speaker:
     eq: list[EqBand] = field(default_factory=list)
     # Filled in by room correction; kept apart from the user's own EQ.
     room_eq: list[EqBand] = field(default_factory=list)
+    # Filled in by Auto EQ from the speaker's own frequency response (a
+    # published or quasi-anechoic measurement). Room correction is fitted on
+    # top of it, so the two never correct the same thing twice.
+    speaker_eq: list[EqBand] = field(default_factory=list)
+    speaker_eq_source: str = ""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Speaker":
         data = dict(data)
         eq = [EqBand.from_dict(b) for b in data.pop("eq", None) or []]
         room_eq = [EqBand.from_dict(b) for b in data.pop("room_eq", None) or []]
+        speaker_eq = [EqBand.from_dict(b) for b in data.pop("speaker_eq", None) or []]
         spk = _from_dict(cls, data)
         spk.eq = eq
         spk.room_eq = room_eq
+        spk.speaker_eq = speaker_eq
         return spk
 
 
@@ -127,6 +134,10 @@ class Headphones:
     hrir: str = "builtin"
     room: float = 0.35  # amount of simulated room reflections (builtin HRIR)
     lfe_gain_db: float = -3.0
+    # Headphone correction from the AutoEq database. Only used on headphones,
+    # so it never changes how the speakers sound.
+    eq: list[EqBand] = field(default_factory=list)
+    eq_name: str = ""
 
 
 @dataclass
@@ -151,6 +162,10 @@ class RoomCorrection:
     max_bands: int = 8
     mic_calibration: str | None = None
     sweep_level_db: float = -12.0
+    # For speakers that have an Auto EQ speaker correction, room correction
+    # only works below this frequency. Above it the speaker's own response is
+    # the better guide, and a microphone at the seat mostly hears reflections.
+    handover_hz: float = 500.0
 
 
 @dataclass
@@ -263,6 +278,8 @@ class Profile:
             "external_input": ExternalInput,
         }
         parts = {k: _from_dict(c, data.pop(k, None)) for k, c in nested.items()}
+        parts["headphones"].eq = [EqBand.from_dict(b) if isinstance(b, dict) else b
+                                  for b in parts["headphones"].eq or []]
         profile = _from_dict(cls, data)
         profile.speakers = speakers
         profile.master_eq = master_eq

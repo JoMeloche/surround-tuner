@@ -11,12 +11,15 @@ from gi.repository import Adw, Gio, GLib, Gtk
 from ...autoeq import database, parse
 from ...autoeq.fit import autoeq_from_response
 from ...dsp import eqfit
-from ...model import CHANNEL_LABELS, CHANNELS, MODE_HEADPHONES
+from ...engine import measure
+from ...engine.graph import suggested_preamp_db
+from ...model import CHANNEL_LABELS, MAIN_CHANNELS, MODE_HEADPHONES
 from ..widgets import theme
 from ..widgets.eq_curve import EqCurve
 from .base import Page
 
 TARGETS = [("flat", "Flat"), ("house", "House curve (warm)"), ("harman", "Harman (headphones)")]
+IN_ROOM = (0.20, 0.74, 0.82)
 
 
 class AutoEqPage(Page):
@@ -36,40 +39,65 @@ class AutoEqPage(Page):
         self.apply_to = "ALL"
         self.bands = []
         self.preamp = 0.0
+        self.room = measure.RoomData.load()
 
         # ---- speakers -------------------------------------------------------
         spk = Adw.PreferencesGroup(
             title="Speakers",
-            description="Load your speakers' frequency response (a manufacturer or review "
-                        "measurement, or a REW export) and fit an EQ that brings it to a target curve.",
+            description="Load your speakers' own frequency response (a manufacturer or review "
+                        "measurement, or a REW export) and fit an EQ that brings it to a target curve. "
+                        "This corrects the speakers themselves; room correction then handles your room.",
         )
         self.file_row = Adw.ActionRow(title="Response file", subtitle="FRD, TXT or CSV")
         load = Gtk.Button(label="Load file…", valign=Gtk.Align.CENTER)
         load.connect("clicked", lambda _b: self._choose_file())
         self.file_row.add_suffix(load)
         spk.add(self.file_row)
-
+        targets = [("ALL", "All speakers")] + [(c, CHANNEL_LABELS[c]) for c in MAIN_CHANNELS]
+        spk.add(self._combo_row("Speaker", targets, lambda v: self._set("apply_to", v)))
         self.add(spk)
+
         curve_group = Adw.PreferencesGroup()
-        self.curve = EqCurve(height=240)
+        self.curve = EqCurve(height=260, db_min=-24, db_max=12)
         self.curve.editable = False
         self.curve.unfilled_labels = {"Target"}
         curve_group.add(self.curve)
+        self.curve_note = Gtk.Label(xalign=0, wrap=True, margin_top=8)
+        self.curve_note.add_css_class("dim-label")
+        self.curve_note.add_css_class("caption")
+        curve_group.add(self.curve_note)
         self.add(curve_group)
-        spk = Adw.PreferencesGroup()
 
+        spk = Adw.PreferencesGroup()
         spk.add(self._combo_row("Target", TARGETS, lambda v: self._set("target", v)))
         boost_adj = Gtk.Adjustment(lower=0, upper=12, step_increment=0.5, page_increment=3, value=self.max_boost)
         boost = Adw.SpinRow(title="Maximum boost", subtitle="dB", adjustment=boost_adj, digits=1)
         boost_adj.connect("value-changed", lambda a: self._set("max_boost", a.get_value()))
         spk.add(boost)
-        targets = [("ALL", "All speakers")] + [(c, CHANNEL_LABELS[c]) for c in CHANNELS]
-        spk.add(self._combo_row("Apply to", targets, lambda v: setattr(self, "apply_to", v)))
-        self.apply_row = self.button_row("Apply", "Fit an EQ first", "Apply EQ", self._apply_speakers,
-                                         css="suggested-action")
+        self.apply_row = self.button_row("Apply", "Load a response file first", "Apply EQ",
+                                         self._apply_speakers, css="suggested-action")
         self.apply_row.set_sensitive(False)
         spk.add(self.apply_row)
+        self.current_row = self.button_row("Current speaker correction", "", "Remove",
+                                           self._remove_speakers, icon="user-trash-symbolic")
+        spk.add(self.current_row)
         self.add(spk)
+
+        # ---- working with room correction ---------------------------------------
+        combo = Adw.PreferencesGroup(title="With room correction")
+        self.room_row = Adw.ActionRow(title="", subtitle="")
+        self.room_row.set_subtitle_lines(0)
+        self.room_icon = Gtk.Image(icon_name="st-room-symbolic", valign=Gtk.Align.CENTER)
+        self.room_row.add_prefix(self.room_icon)
+        combo.add(self.room_row)
+        self.handover_row = self.spin(
+            "Handover", "Hz. Room correction works below it, Auto EQ above it. "
+            "Raise it if your Auto EQ file is unreliable", 100, 20000, 50, 0,
+            lambda: self.profile.room.handover_hz, self._set_handover)
+        combo.add(self.handover_row)
+        self.combo_group = combo
+        self.add(combo)
+
         # ---- headphones ------------------------------------------------------
         hp = Adw.PreferencesGroup(
             title="Headphones",
@@ -78,12 +106,15 @@ class AutoEqPage(Page):
         )
         self.search = Adw.EntryRow(title="Search for your headphones")
         self.search.connect("changed", self._search_changed)
+        self.hp_row = self.button_row("Current headphone correction", "", "Remove",
+                                      self._remove_headphone, icon="user-trash-symbolic")
+        hp.add(self.hp_row)
         hp.add(self.search)
         self.add(hp)
         self.results = Adw.PreferencesGroup()
         self.add(self.results)
 
-        self._redraw()
+        self.refresh()
 
     # ---- helpers --------------------------------------------------------------
 
@@ -157,12 +188,11 @@ class AutoEqPage(Page):
                 self._toast(f"Couldn't download the EQ for {h.name}")
                 return
             bands, preamp = result
-            self.profile.master_eq = bands
-            self.profile.preamp_db = preamp
-            self.ctl.changed()
-            for page in self.get_root().pages:
-                if page is not self:
-                    page.refresh()
+            self.profile.headphones.eq = bands
+            self.profile.headphones.eq_name = h.name
+            if self.profile.mode == MODE_HEADPHONES:
+                self.profile.preamp_db = min(self.profile.preamp_db, preamp)
+            self._changed_everywhere()
             where = "" if self.profile.mode == MODE_HEADPHONES else \
                 ". Switch “Listening with” to headphones on the Overview page to use it"
             self._toast(f"Applied {h.name} ({len(bands)} bands){where}")
@@ -205,42 +235,174 @@ class AutoEqPage(Page):
 
     def _set(self, attr: str, value) -> None:
         setattr(self, attr, value)
+        self._sync_status()
         self._refit()
 
-    def _refit(self) -> None:
-        if self.response is not None:
-            opt = eqfit.FitOptions(f_lo=20.0, f_hi=16000.0, max_bands=10, max_boost_db=self.max_boost)
-            self.bands, self.preamp = autoeq_from_response(parse.GRID, self.response, self.target, opt)
-            self.apply_row.set_subtitle(f"{len(self.bands)} bands, preamp {self.preamp:+.1f} dB")
-            self.apply_row.set_sensitive(True)
-        self._redraw()
-
-    def _redraw(self) -> None:
-        grid = self.curve._freqs
-        curves = []
-        target = eqfit.target_curve(grid, self.target)
-        curves.append((target, theme.fg(0.45)[:3], "Target"))
-        if self.response is not None:
-            measured = np.interp(np.log(grid), np.log(parse.GRID), self.response)
-            after = eqfit.predicted(grid, measured, self.bands)
-            curves.insert(0, (measured, theme.WARM, "Measured"))
-            curves.append((after, theme.ACCENT, "With EQ"))
-        self.curve.background_curves = curves
-        self.curve.queue_draw()
-
-    def _apply_speakers(self) -> None:
-        if not self.bands:
-            return
-        bands = [type(b)(**vars(b)) for b in self.bands]
-        if self.apply_to == "ALL":
-            self.profile.master_eq = bands
-            where = "all speakers"
-        else:
-            self.profile.speakers[self.apply_to].eq = bands
-            where = CHANNEL_LABELS[self.apply_to].lower()
-        self.profile.preamp_db = min(self.profile.preamp_db, self.preamp)
+    def _changed_everywhere(self) -> None:
         self.ctl.changed()
         for page in self.get_root().pages:
             if page is not self:
                 page.refresh()
-        self._toast(f"Applied {len(bands)} bands to {where}")
+        self.refresh()
+
+    def _refit(self) -> None:
+        if self.response is not None:
+            opt = eqfit.FitOptions(f_lo=self._f_lo(), f_hi=16000.0, max_bands=10, max_boost_db=self.max_boost)
+            self.bands, self.preamp = autoeq_from_response(parse.GRID, self.response, self.target, opt)
+            above = f" above {opt.f_lo:.0f} Hz" if opt.f_lo > 20 else ""
+            self.apply_row.set_subtitle(f"{len(self.bands)} bands{above}, preamp {self.preamp:+.1f} dB")
+            self.apply_row.set_sensitive(True)
+        self._redraw()
+
+    # ---- state ------------------------------------------------------------------------
+
+    def _f_lo(self) -> float:
+        """With room correction on, the room below the handover is its job,
+        so Auto EQ fits the speaker only above it."""
+        if self.profile.room.enabled and measure.usable(self.room):
+            return self.profile.room.handover_hz
+        return 20.0
+
+    def _channels(self) -> list[str]:
+        return list(MAIN_CHANNELS) if self.apply_to == "ALL" else [self.apply_to]
+
+    def _shown_channel(self) -> str:
+        """The speaker whose in-room curves are drawn."""
+        chans = self._channels()
+        measured = [c for c in chans if c in measure.usable(self.room)]
+        return (measured or chans)[0]
+
+    def refresh(self) -> None:
+        self.room = measure.RoomData.load()
+        self._sync_status()
+        super().refresh()
+
+    def _sync_status(self) -> None:
+        p = self.profile
+        # Speaker correction on the selected speaker(s).
+        with_eq = [c for c in self._channels() if p.speakers[c].speaker_eq]
+        if not with_eq:
+            self.current_row.set_subtitle("None")
+        else:
+            sources = {p.speakers[c].speaker_eq_source or "a response file" for c in with_eq}
+            where = ("all speakers" if len(with_eq) == len(MAIN_CHANNELS)
+                     else ", ".join(CHANNEL_LABELS[c].lower() for c in with_eq))
+            self.current_row.set_subtitle(
+                GLib.markup_escape_text(f"From {', '.join(sorted(sources))}, on {where}"))
+        self.current_row.set_sensitive(bool(with_eq))
+
+        hp = p.headphones
+        self.hp_row.set_subtitle(GLib.markup_escape_text(
+            f"{hp.eq_name or 'Custom'} ({len(hp.eq)} bands)" if hp.eq else "None"))
+        self.hp_row.set_sensitive(bool(hp.eq))
+
+        # How Auto EQ and room correction combine.
+        good = measure.usable(self.room)
+        if not good:
+            self.room_row.set_title("No room measurement yet")
+            self.room_row.set_subtitle(
+                "Measure on the Room correction page. Room correction will then work on top of "
+                "Auto EQ automatically, so nothing is corrected twice.")
+            self.handover_row.set_visible(False)
+            return
+        self.handover_row.set_visible(True)
+        when = f"Measured {self.room.measured_at}"
+        if not p.room.enabled:
+            self.room_row.set_title("Room correction is turned off")
+            self.room_row.set_subtitle(f"{when}. Turn it on in Room correction to add it on top of Auto EQ.")
+        elif any(p.speakers[c].speaker_eq for c in good):
+            self.room_row.set_title("Working together")
+            self.room_row.set_subtitle(
+                f"{when}. Below {p.room.handover_hz:.0f} Hz room correction fixes the room, above it "
+                "Auto EQ fixes the speaker. Room correction re-fits on top of Auto EQ, so nothing is "
+                "corrected twice, and speaker levels stay matched.")
+        else:
+            self.room_row.set_title("Room correction is on")
+            self.room_row.set_subtitle(
+                f"{when}. Auto EQ fits the speaker above {p.room.handover_hz:.0f} Hz and room "
+                "correction re-fits on top of it automatically, so nothing is corrected twice.")
+
+    def _set_handover(self, value: float) -> None:
+        if value == self.profile.room.handover_hz:
+            return  # the row showing the current value, not a change
+        self.profile.room.handover_hz = value
+        measure.refit_room_eq(self.profile, self.room)
+        for page in self.get_root().pages if self.get_root() else []:
+            if page is not self:
+                page.refresh()
+        self._sync_status()
+        self._refit()
+
+    def after_change(self) -> None:
+        self._redraw()
+
+    # ---- drawing ---------------------------------------------------------------------------
+
+    def _redraw(self) -> None:
+        grid = self.curve._freqs
+        lg = np.log(measure.GRID)
+        curves = []
+        target = eqfit.target_curve(grid, self.target)
+        ch = self._shown_channel()
+        spk = self.profile.speakers[ch]
+        # The correction to show: the fitted one waiting to be applied, or
+        # the one in use.
+        preview = self.bands if self.response is not None else spk.speaker_eq
+        if self.response is not None:
+            measured = np.interp(np.log(grid), np.log(parse.GRID), self.response)
+            curves.append((measured, theme.WARM, "Speaker"))
+            curves.append((eqfit.predicted(grid, measured, self.bands), theme.ACCENT_2, "Speaker + Auto EQ"))
+        notes = []
+        if ch in measure.usable(self.room):
+            c = measure.correction_for(self.profile, self.room, ch, speaker_eq=preview)
+            room_bands = c.bands if self.profile.room.enabled else []
+            after = eqfit.predicted(measure.GRID, c.with_speaker, room_bands)
+            curves.append((np.interp(np.log(grid), lg, c.measured), IN_ROOM, "In room"))
+            curves.append((np.interp(np.log(grid), lg, after), theme.GREEN, "In room, corrected"))
+            name = CHANNEL_LABELS[ch].lower()
+            parts = []
+            if preview:
+                parts.append(f"{len(preview)} Auto EQ bands")
+            if room_bands:
+                parts.append(f"{len(room_bands)} room EQ bands up to {c.f_hi:.0f} Hz")
+            pending = " (preview, not applied yet)" if self.response is not None and self.bands else ""
+            notes.append(f"In-room curves: {name}, from your room measurement. "
+                         f"Corrected with {' + '.join(parts) or 'no EQ'}{pending}.")
+        elif self.room is None or not self.room.channels:
+            notes.append("Measure your room to see how the speaker sounds at your seat.")
+        if self.response is None and not spk.speaker_eq:
+            notes.append("Load your speaker's response file to correct the speaker itself.")
+        curves.append((target, theme.fg(0.45)[:3], "Target"))
+        self.curve.background_curves = curves
+        self.curve_note.set_label(" ".join(notes))
+        self.curve_note.set_visible(bool(notes))
+        self.curve.queue_draw()
+
+    # ---- applying -----------------------------------------------------------------------------
+
+    def _apply_speakers(self) -> None:
+        if not self.bands:
+            return
+        chans = self._channels()
+        measure.set_speaker_eq(self.profile, self.room, chans, self.bands, self.response_name)
+        self.profile.preamp_db = min(self.profile.preamp_db, suggested_preamp_db(self.profile))
+        where = "all speakers" if self.apply_to == "ALL" else CHANNEL_LABELS[self.apply_to].lower()
+        # The fit is applied; show what is in use from now on.
+        self.response = None
+        self.bands = []
+        self.file_row.set_subtitle("FRD, TXT or CSV")
+        self.apply_row.set_subtitle("Load a response file first")
+        self.apply_row.set_sensitive(False)
+        self._changed_everywhere()
+        extra = " Room correction re-fitted on top." if measure.usable(self.room) and self.profile.room.enabled else ""
+        self._toast(f"Applied Auto EQ to {where}.{extra}")
+
+    def _remove_speakers(self) -> None:
+        measure.set_speaker_eq(self.profile, self.room, self._channels(), [], "")
+        self._changed_everywhere()
+        self._toast("Speaker correction removed")
+
+    def _remove_headphone(self) -> None:
+        self.profile.headphones.eq = []
+        self.profile.headphones.eq_name = ""
+        self._changed_everywhere()
