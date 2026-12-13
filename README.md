@@ -19,6 +19,7 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 | **Per-speaker setup**: level, distance (automatic delay alignment), polarity, on/off, small/large | ✅ |
 | **Parametric EQ** for all speakers and per speaker, with a draggable curve | ✅ |
 | **TV/monitor as the centre speaker** over HDMI/DisplayPort, with delay compensation | ✅ |
+| **TV input**: play your TV, PS5, Switch or TV apps through the speakers via the X4's optical in, with upmix, bass redirection and EQ ([setup](docs/tv-input.md)) | ✅ |
 | **Headphone virtual 7.1** (built-in HRIR, or any HeSuVi `hrir.wav`) | ✅ |
 | Test noise per speaker | ✅ |
 | Room correction with a microphone | 🔜 next |
@@ -57,6 +58,7 @@ flatpak run org.flatpak.Builder --user --install --force-clean \
 3. **Speakers**: click each speaker, set its distance from your seat, then use **Test noise** to match the levels. Turn off speakers you don't have.
 4. **Bass**: keep redirection on and set the crossover (80 Hz suits most small speakers).
 5. **TV centre** (optional): choose the TV's HDMI output and raise the delay until voices line up.
+6. **TV input** (optional): play the TV's sound through your speakers. See [TV input setup](docs/tv-input.md).
 
 Changes apply instantly. The processing keeps running when you close the window, and starts again when you log in. Turn it off with the switch on the Overview page.
 
@@ -65,6 +67,7 @@ Changes apply instantly. The processing keeps running when you close the window,
 - The app writes a PipeWire config to `~/.config/surround-tuner/engine.conf` and runs it as its own small PipeWire process, the systemd user service `surround-tuner-engine.service`. It creates a virtual 7.1 device called **Surround Tuner**; apps play into it, and the processed sound goes to your sound card. Your main PipeWire server is never restarted.
 - The DSP is PipeWire's built-in **filter-chain**: per channel a copy → crossover → EQ → delay → gain → polarity chain, plus a bass mixer for the subwoofer. Moving a slider updates the running graph live (`pw-cli set-param`), with no dropouts.
 - **Upmixing** uses PipeWire's own channel mixer, enabled for every stereo stream with a drop-in in `~/.config/pipewire/{client,client-rt,pipewire-pulse}.conf.d/90-surround-tuner-upmix.conf`. Apps that were already playing pick it up after a restart.
+- **TV input** adds a PipeWire loopback that records the chosen input (such as the X4's optical in) and plays it into the Surround Tuner device, upmixed to 7.1, so it goes through the same processing as the PC's own sound.
 - **TV as centre** adds a PipeWire combine-stream sink that sends 7 channels to the sound card and the centre to the TV.
 - Settings are saved in `~/.config/surround-tuner/profile.json`.
 

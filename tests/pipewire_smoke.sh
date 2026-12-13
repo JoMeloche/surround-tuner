@@ -10,7 +10,7 @@ pipewire >/dev/null 2>&1 &
 pw=$!
 trap 'kill $pw 2>/dev/null || true; pkill -f "pipewire -c $work" || true' EXIT
 sleep 1
-for kind in speakers speakers-tv headphones; do
+for kind in speakers speakers-tv speakers-input headphones; do
   python3 - "$kind" "$work" <<'PY'
 import sys
 from pathlib import Path
@@ -24,6 +24,9 @@ p.master_eq = [EqBand(freq=100, gain_db=3), EqBand(kind="highshelf", freq=8000, 
 p.speakers["RL"].invert = True
 if kind == "speakers-tv":
     p.centre.device = "fake_tv"
+if kind == "speakers-input":
+    p.external_input.enabled = True
+    p.external_input.device = "fake_optical_in"
 if kind == "headphones":
     p.mode = "headphones"
     hrir.write_wav_float(work / "hrir.wav", hrir.generate(), 48000)
@@ -34,6 +37,9 @@ PY
   sleep 1.5
   if ! pw-cli ls Node | grep -q 'node.name = "surround_tuner"'; then
     echo "FAIL: $kind config did not create the sink"; cat "$work/$kind.log"; exit 1
+  fi
+  if [ "$kind" = speakers-input ] && ! pw-cli ls Node | grep -q 'node.name = "surround_tuner.input"'; then
+    echo "FAIL: $kind config did not create the input loopback"; cat "$work/$kind.log"; exit 1
   fi
   echo "ok: $kind"
   kill $eng; wait $eng 2>/dev/null || true

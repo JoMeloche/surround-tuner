@@ -23,7 +23,7 @@ from ..dsp import hrir
 from ..model import MODE_HEADPHONES, Profile
 from . import devices, host
 from .graph import Graph, build_graph
-from .pwconfig import SINK_NAME, engine_config, upmix_dropin
+from .pwconfig import INPUT_CAPTURE_NAME, SINK_NAME, engine_config, upmix_dropin, uses_input
 
 UNIT_NAME = "surround-tuner-engine.service"
 
@@ -80,6 +80,21 @@ def format_params(controls: dict[str, float]) -> str:
             continue
         parts.append(f"{json.dumps(key)} {value:.6g}")
     return "{ params = [ " + " ".join(parts) + " ] }"
+
+
+def peak_dbfs(pcm_s16le: bytes) -> float:
+    """Peak of raw signed 16-bit little-endian PCM, in dBFS (-120 for silence)."""
+    import array
+    import sys
+
+    samples = array.array("h")
+    samples.frombytes(pcm_s16le[: len(pcm_s16le) // 2 * 2])
+    if sys.byteorder == "big":
+        samples.byteswap()
+    peak = max((abs(v) for v in samples), default=0)
+    if peak == 0:
+        return -120.0
+    return max(-120.0, 20 * math.log10(peak / 32768.0))
 
 
 class Engine:
@@ -207,6 +222,33 @@ class Engine:
         return devices.find_node_id(SINK_NAME) is not None
 
     # ---- helpers for the UI ---------------------------------------------
+
+    @staticmethod
+    def input_level_db(device: str, seconds: float = 0.4) -> float | None:
+        """Peak level of a capture device over a short moment, in dBFS, or
+        ``None`` if it couldn't be read. Used for the input's signal light:
+        an optical input with the TV off, or set to Dolby/DTS, reads silent."""
+        code, data = host.run_bytes([
+            "timeout", f"{seconds:g}", "pw-record", f"--target={device}",
+            "--rate=48000", "--channels=2", "--format=s16", "--media-role=Production", "-",
+        ], timeout=seconds + 5)
+        if code not in (0, 124) or len(data) < 4:
+            return None
+        return peak_dbfs(data)
+
+    def input_status(self, profile: Profile) -> str:
+        """How the TV input is doing: "off", "no-device" (the input isn't
+        plugged in or was renamed), "no-engine", "idle" (linked but no audio
+        is flowing yet) or "running"."""
+        if not profile.enabled or not uses_input(profile):
+            return "off"
+        dump = devices.pw_dump()
+        if devices.node_state(profile.external_input.device, dump) is None:
+            return "no-device"
+        state = devices.node_state(INPUT_CAPTURE_NAME, dump)
+        if state is None:
+            return "no-engine"
+        return "running" if state == "running" else "idle"
 
     def make_default(self) -> bool:
         value = json.dumps({"name": SINK_NAME})
