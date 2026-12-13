@@ -18,7 +18,11 @@
       <li>Bass redirection to the subwoofer with an adjustable crossover</li>
       <li>Per-speaker level, distance (delay), polarity and EQ</li>
       <li>Use your TV as the centre speaker</li>
+      <li>Play your TV through the speakers via the Sound Blaster X4's optical input</li>
       <li>Virtual 7.1 for headphones</li>
+      <li>Atmos-style virtual 3D height for speakers</li>
+      <li>Room correction with a microphone</li>
+      <li>Auto EQ for speakers and headphones</li>
     </ul>
   </description>
   <launchable type="desktop-id">io.github.jomeloche.SurroundTuner.desktop</launchable>
@@ -26,6 +30,20 @@
   <url type="bugtracker">https://github.com/jomeloche/surround-tuner/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.1.0" date="2026-12-13"/>
+    <release version="0.2.0" date="2026-12-13">
+      <description>
+        <ul>
+          <li>Room correction with a microphone: levels, distances and EQ for every speaker</li>
+          <li>Auto EQ from speaker measurements or the AutoEq headphone database</li>
+          <li>Virtual 3D: Atmos-style height and width on 7.1 speakers</li>
+          <li>TV input through the Sound Blaster X4's optical in</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-13">
+      <description>
+        <p>First release: upmix, bass redirection, per-speaker setup, EQ, TV as centre and headphone virtual 7.1.</p>
+      </description>
+    </release>
   </releases>
 </component>
