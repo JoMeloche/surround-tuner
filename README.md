@@ -31,19 +31,18 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 One line, in a terminal:
 
 ```bash
-git clone https://github.com/jomeloche/surround-tuner.git ~/surround-tuner && ~/surround-tuner/install.sh
+curl -fsSL https://raw.githubusercontent.com/jomeloche/surround-tuner/main/install.sh | bash
 ```
 
-It installs the build tools and the GNOME 51 runtime from Flathub (first time only), builds the app and installs it for your user. Then open **Surround Tuner** from your app menu, or run `flatpak run io.github.jomeloche.SurroundTuner`.
+It downloads the code to `~/.local/share/surround-tuner/src`, installs the build tools and the GNOME 51 runtime from Flathub (first time only), builds the app and installs it for your user. Then open **Surround Tuner** from your app menu, or run `flatpak run io.github.jomeloche.SurroundTuner`.
 
-To update later, run `~/surround-tuner/install.sh` again. It pulls the latest code and rebuilds.
-
-While the repository is private, `git clone` asks for your GitHub username and a password. Use a [personal access token](https://github.com/settings/tokens) as the password, not your account password.
+To update later, run the same line again. It pulls the latest code and rebuilds.
 
 <details>
 <summary>Manual steps</summary>
 
 ```bash
+git clone https://github.com/jomeloche/surround-tuner.git && cd surround-tuner
 flatpak install --user -y flathub org.flatpak.Builder org.gnome.Platform//51 org.gnome.Sdk//51
 flatpak run org.flatpak.Builder --user --install --force-clean \
     build-dir flatpak/io.github.jomeloche.SurroundTuner.yml
