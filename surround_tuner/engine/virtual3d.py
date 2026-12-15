@@ -10,8 +10,9 @@ the rear pair)::
                         └─(+ SL)── height filter ─── × height ────┘
 
 The amounts are mixer gains, so moving a slider updates the running graph
-without a restart. Only switching Virtual 3D on or off, or choosing another
-elevation (a different kernel file), changes the graph's shape.
+without a restart. Switching it on or off fades between its input and output
+(``Graph.fade``). Only another elevation (a different kernel file) changes
+the graph's shape.
 """
 
 from __future__ import annotations
@@ -97,4 +98,4 @@ def add_stage(g, v: Virtual3D, sources: dict[str, str], kernel_file: str,
             g.link(f"v3_hs_{na}:Out", f"v3_h_{na}:In")
             g.link(f"v3_h_{na}:Out", f"v3_{na}:In 4")
 
-    return out
+    return g.fade("v3_on", v.enabled, sources, out)

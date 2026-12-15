@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- **No more pause** when you change the crossover frequency or switch Virtual 3D on or off.
 - **Tray icon.** Closing the window now keeps Surround Tuner in the system tray. Click the icon to open the window, or use its menu to turn processing, Virtual 3D or night mode on and off. "Show in tray at login" starts it hidden in the tray when you log in. On GNOME, the tray needs the AppIndicator extension; without a tray, closing the window quits the app as before.
 
 ### Fixed

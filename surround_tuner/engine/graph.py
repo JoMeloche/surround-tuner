@@ -3,19 +3,20 @@
 Speaker mode, per channel::
 
     input -> copy -> [LR4 high-pass] -> master EQ -> speaker EQ -> delay -> gain -> [invert] -> output
-                  \\-> [LR4 low-pass] --------------------------------> bass mixer -> LFE chain
+                  \\-> bass bus -> [LR4 low-pass] ------------------> bass mixer -> LFE chain
 
 The sound modes (night mode, dialogue boost, volume leveling and footstep
 boost) run first, on all channels at once (see ``dynamics.py``).
 
-With Virtual 3D on, a stage between the inputs and these chains adds the
-virtual height speakers, width and lift (see ``virtual3d.py``).
+Then the Virtual 3D stage adds the virtual height speakers, width and lift
+(see ``virtual3d.py``). It is always in the graph, and switching it fades
+between its input and output without a restart.
 
 Headphone mode convolves each of the 7 main channels with a left-ear and a
 right-ear impulse response (HRIR) and mixes them into a binaural stereo pair.
 
-Values that can change while audio plays (gains, delays, peaking EQ) are
-filter controls. Everything else is part of the graph's *topology*; when the
+Values that can change while audio plays (gains, delays, peaking EQ, the
+crossover frequency) are filter controls. Everything else is part of the graph's *topology*; when the
 topology changes the engine is restarted, otherwise controls are updated live.
 """
 
@@ -32,6 +33,11 @@ from ..model import CHANNELS, MAIN_CHANNELS, MODE_HEADPHONES, EqBand, Profile
 from . import dynamics, virtual3d
 
 MAX_DELAY_S = 1.0
+FADE_HZ = 15.0
+
+# The crossover exists twice. Changing a filter's frequency clicks, so the
+# engine changes the silent one and fades over to it (``crossover_steps``).
+XOVER_SWITCH = "xo_b:Add"
 
 # Channel indices in a 14-channel HeSuVi HRIR file: (left ear, right ear).
 HESUVI_CHANNELS = {
@@ -89,6 +95,31 @@ class Graph:
         self.link(cur, f"{name}:{in_port}")
         return f"{name}:{out_port}"
 
+    def fade(self, name: str, on: bool, off_ports: dict[str, str], on_ports: dict[str, str]) -> dict[str, str]:
+        """Choose between two versions of each channel with the live control
+        ``<name>:Add`` (0 or 1), fading over about 50 ms so it doesn't click.
+        Channels whose two ports are the same are left alone."""
+        # A constant 0 or 1 made from any signal, then smoothed.
+        cur = self.chain(next(iter(off_ports.values())), name, "linear",
+                         control={"Mult": 0.0, "Add": 1.0 if on else 0.0})
+        for i in (1, 2):
+            cur = self.chain(cur, f"{name}_smooth{i}", "bq_raw",
+                             config=biquad.raw_config(lambda rate: biquad.one_pole(FADE_HZ, rate)))
+        rest = self.chain(cur, f"{name}_rest", "linear", control={"Mult": -1.0, "Add": 1.0})
+        out = {}
+        for ch, off_port in off_ports.items():
+            if on_ports[ch] == off_port:
+                out[ch] = off_port
+                continue
+            mix = self.add(f"{name}_{ch.lower()}", "mixer", control={"Gain 1": 1.0, "Gain 2": 1.0})
+            for i, (port, weight) in enumerate(((off_port, rest), (on_ports[ch], cur)), 1):
+                part = self.add(f"{name}_{ch.lower()}_{i}", "mult")
+                self.link(port, f"{part}:In 1")
+                self.link(weight, f"{part}:In 2")
+                self.link(f"{part}:Out", f"{mix}:In {i}")
+            out[ch] = f"{mix}:Out"
+        return out
+
     # ---- inspection -----------------------------------------------------
 
     def controls(self) -> dict[str, float]:
@@ -124,11 +155,7 @@ class Graph:
 
 
 def _raw_config(kind: str, freq: float, q: float, gain_db: float = 0.0) -> dict[str, Any]:
-    coeffs = []
-    for rate in biquad.COMMON_RATES:
-        c = biquad.design(kind, freq, q, gain_db, rate).as_dict()
-        coeffs.append({"rate": rate, **c})
-    return {"coefficients": coeffs}
+    return biquad.raw_config(lambda rate: biquad.design(kind, freq, q, gain_db, rate))
 
 
 def _add_eq(g: Graph, cur: str, prefix: str, bands: list[EqBand]) -> str:
@@ -145,15 +172,45 @@ def _add_eq(g: Graph, cur: str, prefix: str, bands: list[EqBand]) -> str:
 
 
 def _add_lr4(g: Graph, cur: str, prefix: str, kind: str, freq: float) -> str:
-    """Linkwitz-Riley 4th order: two cascaded Butterworth sections."""
-    cfg = _raw_config(kind, freq, biquad.BUTTERWORTH_Q)
-    cur = g.chain(cur, f"{prefix}1", "bq_raw", config=cfg)
-    return g.chain(cur, f"{prefix}2", "bq_raw", config=cfg)
+    """Linkwitz-Riley 4th order: two cascaded Butterworth sections. These use
+    PipeWire's own filters so the frequency can change while audio plays. Their
+    ``Q`` is a resonance in dB, and 0 dB is exactly Butterworth."""
+    for i in (1, 2):
+        cur = g.chain(cur, f"{prefix}{i}", f"bq_{kind}", control={"Freq": float(freq), "Q": 0.0})
+    return cur
+
+
+def _add_crossover(g: Graph, sources: dict[str, str], freq: float) -> dict[str, str]:
+    """High-pass each channel, and low-pass the sum of them all. Returns the
+    high-passed ports by channel, and the low-passed sum as "bass"."""
+    g.add("bus", "mixer", control={f"Gain {i + 1}": 1.0 for i in range(len(sources))})
+    for i, port in enumerate(sources.values()):
+        g.link(port, f"bus:In {i + 1}")
+    copies = []
+    for bank in ("a", "b"):
+        ports = {ch: _add_lr4(g, port, f"hp{bank}_{ch.lower()}_", "highpass", freq) for ch, port in sources.items()}
+        ports["bass"] = _add_lr4(g, "bus:Out", f"lp{bank}_", "lowpass", freq)
+        copies.append(ports)
+    return g.fade("xo_b", False, *copies)
+
+
+def crossover_steps(changed: dict[str, float]) -> list[dict[str, float]]:
+    """Split a live update into steps to send one after the other, leaving
+    time for the fade in between. Only a new crossover frequency needs more
+    than one; it ends on the first copy again, with both at the new frequency."""
+    def bank(letter: str) -> dict[str, float]:
+        return {k: v for k, v in changed.items() if k.startswith((f"hp{letter}_", f"lp{letter}_"))}
+
+    a, b = bank("a"), bank("b")
+    if not a and not b:
+        return [changed]
+    rest = {k: v for k, v in changed.items() if k not in a and k not in b and k != XOVER_SWITCH}
+    return [{**b, **rest}, {XOVER_SWITCH: 1.0}, a, {XOVER_SWITCH: 0.0}]
 
 
 def _add_inputs(g: Graph, p: Profile, v3_path: str, with_width: bool, dsp_path: str) -> dict[str, str]:
-    """One copy node per input channel, then the sound modes, then Virtual 3D
-    if it is on. Returns the port each channel's processing starts from."""
+    """One copy node per input channel, then the sound modes, then Virtual 3D.
+    Returns the port each channel's processing starts from."""
     sources = {}
     for ch in CHANNELS:
         n = ch.lower()
@@ -162,7 +219,7 @@ def _add_inputs(g: Graph, p: Profile, v3_path: str, with_width: bool, dsp_path: 
         sources[ch] = f"in_{n}:Out"
     if dsp_path:
         sources = dynamics.add_stage(g, p, sources, dsp_path)
-    if p.virtual3d.enabled and v3_path:
+    if v3_path:
         sources = virtual3d.add_stage(g, p.virtual3d, sources, v3_path, with_width=with_width)
     return sources
 
@@ -175,10 +232,13 @@ def build_speaker_graph(p: Profile, v3_path: str = "", dsp_path: str = "") -> Gr
     bass_on = p.bass.enabled and lfe.enabled
     xover = float(p.bass.crossover_hz)
 
+    highs: dict[str, str] = {}
     if bass_on:
-        ctrl = {f"Gain {i + 1}": 1.0 for i in range(len(MAIN_CHANNELS))}
-        ctrl["Gain 8"] = _mixer_gain(p.bass.lfe_gain_db)
-        g.add("bass", "mixer", control=ctrl)
+        g.add("bass", "mixer", control={"Gain 1": 1.0, "Gain 2": _mixer_gain(p.bass.lfe_gain_db)})
+        small = [ch for ch in MAIN_CHANNELS if p.speakers[ch].enabled and not p.speakers[ch].large]
+        if small:
+            highs = _add_crossover(g, {ch: sources[ch] for ch in small}, xover)
+            g.link(highs.pop("bass"), "bass:In 1")
 
     for ch in CHANNELS:
         n = ch.lower()
@@ -189,15 +249,12 @@ def build_speaker_graph(p: Profile, v3_path: str = "", dsp_path: str = "") -> Gr
         if ch == "LFE":
             level += p.bass.sub_level_db
             if bass_on:
-                g.link(cur, "bass:In 8")
+                g.link(cur, "bass:In 2")
                 cur = "bass:Out"
             else:
                 level += p.bass.lfe_gain_db
-        elif bass_on and spk.enabled and not spk.large:
-            k = MAIN_CHANNELS.index(ch) + 1
-            low = _add_lr4(g, cur, f"lp_{n}_", "lowpass", xover)
-            g.link(low, f"bass:In {k}")
-            cur = _add_lr4(g, cur, f"hp_{n}_", "highpass", xover)
+        elif ch in highs:
+            cur = highs[ch]
 
         cur = _add_eq(g, cur, f"seq_{n}_", spk.speaker_eq)
         if p.room.enabled:

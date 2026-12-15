@@ -1,6 +1,6 @@
 import pytest
 
-from surround_tuner.engine.graph import build_graph, suggested_preamp_db
+from surround_tuner.engine.graph import XOVER_SWITCH, build_graph, crossover_steps, suggested_preamp_db
 from surround_tuner.engine.pwconfig import engine_config, upmix_dropin, uses_split
 from surround_tuner.engine.service import _structure_key, format_params
 from surround_tuner.model import CHANNELS, EqBand, Profile
@@ -36,8 +36,8 @@ def test_speaker_graph_shape():
     g = build_graph(_profile())
     _check_links(g)
     assert len(g.inputs) == len(g.outputs) == 8
-    # Small speakers: every main channel feeds the bass mixer.
-    assert sum(1 for lk in g.links if lk["input"].startswith("bass:In")) == 8
+    # Small speakers: every main channel feeds the bass bus.
+    assert sum(1 for lk in g.links if lk["input"].startswith("bus:In")) == 7
 
 
 def test_large_speakers_skip_crossover():
@@ -46,7 +46,7 @@ def test_large_speakers_skip_crossover():
         p.speakers[ch].large = True
     g = build_graph(p)
     _check_links(g)
-    assert not any(n["name"].startswith("hp_") for n in g.nodes)
+    assert not any(n["name"].startswith("hpa_") for n in g.nodes)
 
 
 def test_bass_management_off():
@@ -88,7 +88,27 @@ def test_live_values_dont_change_structure():
     assert _structure_key(p, b) == key_a
     assert a.controls() != b.controls()
     p.bass.crossover_hz = 100
+    c = build_graph(p)
+    assert _structure_key(p, c) == key_a
+    assert c.controls()["hpa_fl_1:Freq"] == c.controls()["lpb_2:Freq"] == 100
+    p.speakers["FL"].large = True
     assert _structure_key(p, build_graph(p)) != key_a
+
+
+def test_crossover_changes_only_the_silent_copy():
+    p = _profile()
+    old = build_graph(p).controls()
+    p.bass.crossover_hz = 120
+    p.bass.sub_level_db = 3
+    new = build_graph(p).controls()
+    live, playing = dict(old), "a"
+    steps = crossover_steps({k: v for k, v in new.items() if old[k] != v})
+    for step in steps:
+        assert not any(k.startswith((f"hp{playing}_", f"lp{playing}_")) for k in step)
+        live.update(step)
+        playing = "b" if live[XOVER_SWITCH] else "a"
+    assert live == new
+    assert crossover_steps({"gain_fl:Gain 1": 0.5}) == [{"gain_fl:Gain 1": 0.5}]
 
 
 def test_headphone_graph():

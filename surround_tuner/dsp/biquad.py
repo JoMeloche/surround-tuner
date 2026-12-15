@@ -114,6 +114,18 @@ def highpass(freq: float, q: float, rate: float) -> Coefficients:
     return Coefficients((1 + k) / 2, -(1 + k), (1 + k) / 2, 1 + alpha, -2 * k, 1 - alpha)
 
 
+def one_pole(hz: float, rate: float) -> Coefficients:
+    """A first-order average, for smoothing control signals. A second-order
+    biquad this slow would lose its accuracy in single precision."""
+    a = 1.0 - math.exp(-2 * math.pi * hz / rate)
+    return Coefficients(a, 0.0, 0.0, 1.0, a - 1.0, 0.0)
+
+
+def raw_config(design_at) -> dict:
+    """Config of a ``bq_raw`` node; ``design_at(rate)`` returns the coefficients."""
+    return {"coefficients": [{"rate": rate, **design_at(rate).as_dict()} for rate in COMMON_RATES]}
+
+
 def notch(freq: float, q: float, rate: float) -> Coefficients:
     w0 = _w0(freq, rate)
     if w0 is None or q <= 0:
