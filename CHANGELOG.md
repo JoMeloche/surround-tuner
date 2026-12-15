@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### New
+- **Tray icon.** Closing the window now keeps Surround Tuner in the system tray. Click the icon to open the window, or use its menu to turn processing, Virtual 3D or night mode on and off. "Show in tray at login" starts it hidden in the tray when you log in. On GNOME, the tray needs the AppIndicator extension; without a tray, closing the window quits the app as before.
+
 ### Fixed
 - **Room correction no longer cuts everything.** The fit lined the measurement up with the target by its average, and a small speaker's roll-off (or a deep dip) dragged that average down, so the rest of the response looked too loud and got broad cuts of up to 12 dB. It now lines up on the part of the response the EQ can actually correct.
 - Room correction for small speakers starts at the crossover instead of below it, where they get no signal anyway.
