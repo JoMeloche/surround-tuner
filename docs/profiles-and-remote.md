@@ -30,6 +30,8 @@ Some switches change the shape of the sound processing (for example 3D sound goi
 
 ## Phone remote
 
+<img src="screenshots/phone-remote.png" alt="The remote on a phone" width="270">
+
 1. Open **Phone remote** and turn it on.
 2. If it says the firewall is blocking phones, press **Allow**.
 3. Press **Pair a phone** and scan the QR code with your phone, on the same Wi-Fi.

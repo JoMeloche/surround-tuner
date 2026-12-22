@@ -52,7 +52,7 @@ header div { min-width: 0; }
   position: absolute; right: 20px; top: 50%; transform: translateY(-50%); font-size: 14px; color: var(--dim);
   transition: opacity .2s; pointer-events: none;
 }
-#slider.used .grip-hint { opacity: 0; }
+#slider.used .grip-hint, #slider.high .grip-hint { opacity: 0; }
 .vol-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .vol-steps button { font-size: 26px; font-weight: 500; min-height: 56px; }
 .vol-steps button:active, #mute:active { filter: brightness(.92); }

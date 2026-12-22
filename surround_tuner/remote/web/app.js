@@ -69,6 +69,7 @@ function drawVolume() {
   $("vol-text").textContent = muted ? "Muted" : percent;
   $("fill").style.transform = `scaleX(${level})`;
   $("volume").classList.toggle("muted", muted);
+  $("slider").classList.toggle("high", level > 0.5); // the hint would sit on the fill
   $("mute").setAttribute("aria-pressed", muted);
   $("mute").textContent = muted ? "Unmute" : "Mute";
   $("slider").setAttribute("aria-valuenow", percent);
