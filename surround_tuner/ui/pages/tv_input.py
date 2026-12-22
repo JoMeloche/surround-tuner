@@ -20,7 +20,7 @@ STATUS = {
     "no-engine": ("Starting the audio engine…", "content-loading-symbolic", ""),
     "idle": ("Connected, waiting for audio", "content-loading-symbolic", ""),
     "silent": ("Connected, but no sound is coming in", "dialog-warning-symbolic", "warning"),
-    "signal": ("Playing", "emblem-ok-symbolic", "success"),
+    "signal": ("Playing", "object-select-symbolic", "success"),
 }
 
 

@@ -15,16 +15,24 @@ import hashlib
 import json
 import math
 import subprocess
+import threading
+import time
 from dataclasses import dataclass, replace
 from pathlib import Path
+
+import numpy as np
 
 from .. import paths
 from ..dsp import hrir
 from ..dsp import virtual3d as v3_kernels
 from ..model import MODE_HEADPHONES, Profile
-from . import devices, host
+from . import devices, dynamics, host
 from .graph import Graph, build_graph
+from .pcm import PcmDecoder
 from .pwconfig import INPUT_CAPTURE_NAME, SINK_NAME, engine_config, upmix_dropin, uses_input
+
+TONE_SECONDS = 2.0
+START_TIMEOUT_S = 6.0
 
 UNIT_NAME = "surround-tuner-engine.service"
 
@@ -83,16 +91,26 @@ def format_params(controls: dict[str, float]) -> str:
     return "{ params = [ " + " ".join(parts) + " ] }"
 
 
-def peak_dbfs(pcm_s16le: bytes) -> float:
-    """Peak of raw signed 16-bit little-endian PCM, in dBFS (-120 for silence)."""
-    import array
-    import sys
+def format_upmix_params(profile: Profile) -> str:
+    """The upmix settings as live stream properties."""
+    u = profile.upmix
+    on = profile.enabled and u.enabled
+    method = u.method if u.method in ("psd", "simple") else "psd"
+    values: dict[str, object] = {
+        "channelmix.upmix": on,
+        "channelmix.upmix-method": method if on else "none",
+        "channelmix.lfe-cutoff": float(u.lfe_cutoff_hz) if on else 0.0,
+        "channelmix.fc-cutoff": float(u.fc_cutoff_hz) if on else 0.0,
+        "channelmix.rear-delay": float(u.rear_delay_ms) if on else 0.0,
+        "channelmix.stereo-widen": float(u.stereo_widen) if on else 0.0,
+    }
+    return "{ params = [ " + " ".join(f"{json.dumps(k)} {json.dumps(v)}" for k, v in values.items()) + " ] }"
 
-    samples = array.array("h")
-    samples.frombytes(pcm_s16le[: len(pcm_s16le) // 2 * 2])
-    if sys.byteorder == "big":
-        samples.byteswap()
-    peak = max((abs(v) for v in samples), default=0)
+
+def peak_dbfs(pcm_s16: bytes) -> float:
+    """Peak of what ``pw-record --format=s16 -`` wrote, in dBFS (-120 for silence)."""
+    samples = PcmDecoder(1, "i2").feed(pcm_s16)
+    peak = int(np.abs(samples.astype(np.int32)).max(initial=0))
     if peak == 0:
         return -120.0
     return max(-120.0, 20 * math.log10(peak / 32768.0))
@@ -105,10 +123,19 @@ class Engine:
         self._child: subprocess.Popen | None = None
         self._structure: str | None = None
         self._has_systemd: bool | None = None
+        self._tone_timer: threading.Timer | None = None
+        # The sound modes plugin: its path, None before the first look, or ""
+        # when this system can't run it.
+        self._plugin: str | None = None
+        # pipewire-pulse reads the upmix settings when it starts. While apps
+        # are playing it isn't restarted; see _apply_upmix.
+        self.upmix_restart_pending = False
         try:
             # Remember the running graph's shape across app restarts, so
             # opening the app doesn't restart the engine.
-            self._structure = json.loads(self._state_path().read_text()).get("structure")
+            state = json.loads(self._state_path().read_text())
+            self._structure = state.get("structure")
+            self.upmix_restart_pending = state.get("upmix_restart_pending") is True
         except (OSError, ValueError, AttributeError):
             pass
 
@@ -117,7 +144,9 @@ class Engine:
         return paths.app_dir() / "engine-state.json"
 
     def _save_state(self) -> None:
-        _write_if_changed(self._state_path(), json.dumps({"structure": self._structure}))
+        _write_if_changed(self._state_path(), json.dumps({
+            "structure": self._structure, "upmix_restart_pending": self.upmix_restart_pending,
+        }))
 
     # ---- graph ----------------------------------------------------------
 
@@ -133,8 +162,15 @@ class Engine:
             return ""
         return str(v3_kernels.ensure_kernels(paths.virtual3d_dir(), profile.virtual3d.elevation_deg))
 
+    @property
+    def modes_available(self) -> bool:
+        """False once we know night mode and the other sound modes can't run."""
+        return self._plugin != ""
+
     def build(self, profile: Profile) -> Graph:
-        return build_graph(profile, self.hrir_path(profile), self.virtual3d_path(profile))
+        if self._plugin is None:
+            self._plugin = dynamics.ensure_plugin()
+        return build_graph(profile, self.hrir_path(profile), self.virtual3d_path(profile), self._plugin)
 
     # ---- applying -------------------------------------------------------
 
@@ -162,6 +198,14 @@ class Engine:
                 return ApplyResult("live")
 
         ok, msg = self.restart()
+        if ok and self._plugin:
+            if self._wait_running():
+                dynamics.remove_old_plugins(self._plugin)
+            else:
+                # PipeWire refuses the whole graph when it can't load a
+                # plugin. Sound matters more than the sound modes.
+                self._plugin = ""
+                return self.apply(profile)
         if ok:
             self._structure = structure
             self._controls = controls
@@ -186,10 +230,29 @@ class Engine:
                     changed = True
             else:
                 changed |= _write_if_changed(path, text)
-        if changed:
-            # Only pipewire-pulse needs a restart; native clients read
-            # client.conf when they next start.
-            host.run(["systemctl", "--user", "try-restart", "pipewire-pulse.service"], timeout=15)
+        if changed or self.upmix_restart_pending:
+            self.push_upmix(profile)
+
+    def push_upmix(self, profile: Profile) -> None:
+        """Bring apps in line with the upmix settings.
+
+        Streams that exist now are changed live. New streams get the settings
+        from pipewire-pulse, which only reads them when it starts, but
+        restarting it would cut off every app that is playing. So that waits
+        until nothing plays through it.
+        """
+        dump = devices.pw_dump()
+        params = format_upmix_params(profile)
+        for node_id in devices.app_stream_ids(dump):
+            host.run(["pw-cli", "set-param", str(node_id), "Props", params])
+        if devices.pulse_streams_exist(dump):
+            self.upmix_restart_pending = True
+            self._save_state()
+            return
+        self.upmix_restart_pending = False
+        self._save_state()
+        # Native clients read client.conf when they next start.
+        host.run(["systemctl", "--user", "try-restart", "pipewire-pulse.service"], timeout=15)
 
     # ---- service control -------------------------------------------------
 
@@ -227,6 +290,18 @@ class Engine:
     def is_running(self) -> bool:
         return devices.find_node_id(SINK_NAME) is not None
 
+    def _wait_running(self) -> bool:
+        """Wait for a fresh engine to create its device. It must show up twice
+        in a row, so one that is just crashing doesn't count."""
+        end = time.monotonic() + START_TIMEOUT_S
+        seen = 0
+        while time.monotonic() < end:
+            time.sleep(0.25)
+            seen = seen + 1 if self.is_running() else 0
+            if seen == 2:
+                return True
+        return False
+
     # ---- helpers for the UI ---------------------------------------------
 
     @staticmethod
@@ -262,16 +337,29 @@ class Engine:
         return res.ok
 
     def test_tone(self, channel: str) -> None:
-        """Play two seconds of pink noise on one channel of the virtual sink."""
+        """Play two seconds of pink noise on one channel of the virtual sink.
+        The sound modes step aside meanwhile, so speaker levels can be
+        compared with them on."""
         self.stop_tone()
+        self._bypass_modes()
         noise = paths.app_dir() / "pink-noise.wav"
         if not noise.exists():
             from ..dsp.noise import pink_noise
 
-            hrir.write_wav_float(noise, pink_noise(2.0, 48000)[None, :], 48000)
+            hrir.write_wav_float(noise, pink_noise(TONE_SECONDS, 48000)[None, :], 48000)
         self._tone = host.spawn([
             "pw-play", f"--target={SINK_NAME}", f"--channel-map={channel}", str(noise),
         ])
+
+    def _bypass_modes(self) -> None:
+        if not self._plugin:
+            return
+        if self._tone_timer is not None:
+            self._tone_timer.cancel()
+        self.set_controls({dynamics.BYPASS: 1.0})
+        self._tone_timer = threading.Timer(TONE_SECONDS + 1.0, self.set_controls, [{dynamics.BYPASS: 0.0}])
+        self._tone_timer.daemon = True
+        self._tone_timer.start()
 
     def stop_tone(self) -> None:
         if self._tone is not None and self._tone.poll() is None:

@@ -33,6 +33,14 @@ def profile_path() -> Path:
     return app_dir() / "profile.json"
 
 
+def profiles_path() -> Path:
+    return app_dir() / "profiles.json"
+
+
+def remote_path() -> Path:
+    return app_dir() / "remote.json"
+
+
 def engine_conf_path() -> Path:
     return app_dir() / "engine.conf"
 
@@ -45,8 +53,16 @@ def virtual3d_dir() -> Path:
     return app_dir() / "virtual3d"
 
 
+def plugins_dir() -> Path:
+    return app_dir() / "plugins"
+
+
 def systemd_unit_path() -> Path:
     return host_config_dir() / "systemd" / "user" / "surround-tuner-engine.service"
+
+
+def agent_unit_path() -> Path:
+    return host_config_dir() / "systemd" / "user" / "surround-tuner-agent.service"
 
 
 def upmix_dropin_paths() -> list[Path]:
@@ -63,3 +79,27 @@ def measurement_dir() -> Path:
 
 def measurement_path() -> Path:
     return measurement_dir() / "latest.json"
+
+
+def mic_conf_path() -> Path:
+    return app_dir() / "mic.conf"
+
+
+def mic_unit_path() -> Path:
+    return host_config_dir() / "systemd" / "user" / "surround-tuner-mic.service"
+
+
+def mic_test_dir() -> Path:
+    return app_dir() / "mic-test"
+
+
+def host_plugin_dir() -> Path:
+    """Where audio plugins are copied so the engine on the host can load
+    them; it can't see inside the Flatpak."""
+    return app_dir() / "plugins"
+
+
+def bundled_plugin_dir() -> Path | None:
+    """Where this install keeps its own plugins (set by the launcher)."""
+    value = os.environ.get("SURROUND_TUNER_PLUGIN_DIR")
+    return Path(value) if value else None

@@ -33,6 +33,12 @@ finish() {
     if systemctl --user is-active --quiet surround-tuner-engine.service 2>/dev/null; then
         systemctl --user restart surround-tuner-engine.service || true
     fi
+    if systemctl --user is-active --quiet surround-tuner-mic.service 2>/dev/null; then
+        systemctl --user restart surround-tuner-mic.service || true
+    fi
+    # The background process (auto-switch and phone remote) keeps running the old
+    # version until it restarts. It isn't there unless one of them is on.
+    systemctl --user try-restart surround-tuner-agent.service 2>/dev/null || true
     say "Done! Open \"Surround Tuner\" from your app menu, or run:"
     echo "    flatpak run $APP_ID"
 }

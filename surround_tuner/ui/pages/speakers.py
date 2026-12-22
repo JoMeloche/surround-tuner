@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from gi.repository import Adw, GLib
 
-from ...model import CHANNEL_LABELS
+from ...engine.meters import IN, OUT
+from ...model import CHANNEL_LABELS, MODE_HEADPHONES
+from ..widgets.level_feed import LevelFeed
 from ..widgets.speaker_map import SpeakerMap
 from .base import Page
 
@@ -56,6 +58,14 @@ class SpeakersPage(Page):
         ))
         self.add(tips)
         self._select("FL")
+        self.feed = LevelFeed(ctl, self.map, (OUT, IN), self._frame)
+
+    def _frame(self, moved: bool, _dt: float) -> None:
+        """Speakers glow while they play."""
+        if moved:
+            # On headphones the graph's output is two ears, not speakers.
+            self.map.levels = self.feed[IN if self.profile.mode == MODE_HEADPHONES else OUT]
+            self.map.queue_draw()
 
     def _select(self, channel: str) -> None:
         self.channel = channel

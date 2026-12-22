@@ -3,11 +3,27 @@
 ## Unreleased
 
 ### New
+- **Night mode.** Loud moments get quieter, quiet ones clearer, and the bass calmer. Voices in the centre have their own control, so an explosion doesn't pull them down.
+- **Dialogue boost.** Raises and brightens voices and lowers everything else while someone speaks. Also works on plain stereo.
+- **Volume leveling.** Brings the TV, games and music to a similar loudness, without flattening quiet scenes.
+- **Footstep boost.** Lifts footsteps and other quiet detail in games, and holds back loud shots and rumble.
+- All four are on the new Sound modes page and as buttons on the Overview page, and switch without interrupting the sound.
+- **Profiles.** Save a sound for each thing you do, such as Movies, PS5 or Music, and switch from any page. A profile can start by itself when an app or the TV input plays, and the app goes back to the one you were using afterwards. Speaker setup and room correction are shared, so you only measure once. Your current settings become the first profile, *Everyday*.
+- **Phone remote.** Change the volume, profile and quick settings from your phone's browser. It is off by default, and only phones you pair with a QR code or a 6-digit code can use it.
+- **Live level meters.** The new Levels page shows which of the 8 speakers are playing and how loud, on a map of the room and on meters with peak markers. Switch between what apps play and what your speakers get. It warns you when the sound is too loud, with a button that lowers the preamp to fit, and when only stereo is arriving because the upmix isn't reaching an app. The Overview page has a small version, and speakers light up on the Speakers page.
+- **Microphone cleanup for voice chat.** Removes background noise (with RNNoise) and the sound of your own speakers (with WebRTC echo cancellation), evens out your loudness, cuts rumble and can mute while you're not talking. Apps record from a new "Surround Tuner Microphone". Record a test on the Microphone page to hear it with and without cleanup. Room correction keeps using the real, unprocessed microphone.
 - **Updates from inside the app.** A card in the sidebar tells you when a new version is out, shows what changed and installs it with one click, while your sound keeps playing. Automatic checks can be turned off under *Check for updates* in the menu.
 - **What's new** in the menu lists the changes in every version.
 
 ### Changed
 - The install line now downloads a ready-made build instead of compiling the app, so it's much faster. Add `-s -- --source` to build the latest code.
+- Turning upmixing on or off now reaches apps that are already playing, without cutting off their sound.
+
+### Fixed
+- The TV input's signal light said “Playing” even when the input was silent, on PipeWire versions whose recorder adds a file header.
+- Icons in the sidebar were filled in, or missing for Equalizer, on GNOME 51.
+- The TV input stopped for good if its device was missing for a moment, such as at login. It now waits for it.
+- Room correction says so when the microphone is gone, instead of recording from another one.
 
 ## 0.2.1 (2026-12-13)
 
