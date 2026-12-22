@@ -2,7 +2,7 @@
 
 A modern Linux audio app that brings Sound Blaster–style features to any 7.1 speaker setup, built first for the **Creative Sound Blaster X4**, whose own control software doesn't run on Linux. It runs on top of **PipeWire**, so it works with every app without any per-app setup.
 
-> Status: early but working. Upmix, bass redirection, Virtual 3D, room correction and Auto EQ are all in.
+> Status: early but working. All the main Sound Blaster-style features are in.
 
 ![Overview](docs/screenshots/overview.png)
 

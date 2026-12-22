@@ -35,6 +35,18 @@
   <url type="bugtracker">https://github.com/jomeloche/surround-tuner/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.0" date="2026-12-22">
+      <description>
+        <ul>
+          <li>Night mode, dialogue boost, volume leveling and footstep boost</li>
+          <li>Profiles that switch by themselves when an app or the TV input plays</li>
+          <li>Phone remote for volume, profile and quick settings</li>
+          <li>Live level meters for all 8 speakers</li>
+          <li>Microphone cleanup for voice chat: noise and echo removal</li>
+          <li>Updates from inside the app</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-12-13">
       <description>
         <ul>
