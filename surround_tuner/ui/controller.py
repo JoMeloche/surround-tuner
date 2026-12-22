@@ -14,6 +14,7 @@ from gi.repository import GLib
 
 from .. import paths
 from ..engine import devices
+from ..engine.mic import MicEngine
 from ..engine.service import ApplyResult, Engine
 from ..model import Profile
 
@@ -24,9 +25,12 @@ class Controller:
     def __init__(self) -> None:
         self.profile = Profile.load(paths.profile_path())
         self.engine = Engine()
+        self.mic = MicEngine()
         self.sinks: list[devices.Sink] = []
         self.last_result: ApplyResult | None = None
+        self.last_mic_result: ApplyResult | None = None
         self._status_listeners: list[Callable[[ApplyResult], None]] = []
+        self._mic_listeners: list[Callable[[ApplyResult], None]] = []
         self._sinks_listeners: list[Callable[[], None]] = []
         self._profile_listeners: list[Callable[[], None]] = []
         self._timer = 0
@@ -37,6 +41,9 @@ class Controller:
 
     def on_status(self, cb: Callable[[ApplyResult], None]) -> None:
         self._status_listeners.append(cb)
+
+    def on_mic_status(self, cb: Callable[[ApplyResult], None]) -> None:
+        self._mic_listeners.append(cb)
 
     def on_sinks(self, cb: Callable[[], None]) -> None:
         self._sinks_listeners.append(cb)
@@ -76,15 +83,24 @@ class Controller:
                 result = self.engine.apply(snapshot)
             except Exception as exc:  # report, never crash the UI
                 result = ApplyResult("error", str(exc))
-            GLib.idle_add(self._applied, result)
+            # The microphone is its own service: neither one failing or
+            # restarting touches the other.
+            try:
+                mic_result = self.mic.apply(snapshot)
+            except Exception as exc:
+                mic_result = ApplyResult("error", str(exc))
+            GLib.idle_add(self._applied, result, mic_result)
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _applied(self, result: ApplyResult) -> bool:
+    def _applied(self, result: ApplyResult, mic_result: ApplyResult) -> bool:
         self._busy = False
         self.last_result = result
+        self.last_mic_result = mic_result
         for cb in self._status_listeners:
             cb(result)
+        for cb in self._mic_listeners:
+            cb(mic_result)
         if self._pending:
             self._pending = False
             self.apply()

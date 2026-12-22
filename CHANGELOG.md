@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **Microphone cleanup for voice chat.** Removes background noise (with RNNoise) and the sound of your own speakers (with WebRTC echo cancellation), evens out your loudness, cuts rumble and can mute while you're not talking. Apps record from a new "Surround Tuner Microphone". Record a test on the Microphone page to hear it with and without cleanup. Room correction keeps using the real, unprocessed microphone.
+
+### Fixed
+- Icons in the sidebar were filled in, or missing for Equalizer, on GNOME 51.
+- The TV input stopped for good if its device was missing for a moment, such as at login. It now waits for it.
+- Room correction says so when the microphone is gone, instead of recording from another one.
+
 ## 0.2.1 (2026-12-13)
 
 ### Changed

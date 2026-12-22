@@ -138,7 +138,10 @@ def _input_module(p: Profile) -> dict[str, Any]:
         "target.object": ext.device,
         # Never fall back to another source (such as a webcam mic) when the
         # input is unplugged; relink when it comes back.
+        # "linger" is what makes it wait: without it, WirePlumber destroys the
+        # stream as soon as the input is missing.
         "node.dont-fallback": True,
+        "node.linger": True,
         "node.dont-move": True,
         "node.latency": latency,
         "audio.channels": 2,

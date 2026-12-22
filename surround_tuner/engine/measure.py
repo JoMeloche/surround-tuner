@@ -22,7 +22,7 @@ from ..dsp.hrir import write_wav_float
 from ..dsp.wavio import read_wav
 from ..model import CHANNELS, SPEED_OF_SOUND, Profile
 from . import devices, host
-from .pwconfig import SPLIT_NAME, uses_split
+from .pwconfig import OUR_NODE_PREFIX, SPLIT_NAME, uses_split
 
 GRID = sweep.log_grid(48)
 MIN_SNR_DB = 20.0
@@ -39,7 +39,9 @@ def parse_sources(dump: list[dict[str, Any]]) -> list[devices.Sink]:
         if props.get("media.class") != "Audio/Source":
             continue
         name = props.get("node.name", "")
-        if not name:
+        # Our own microphone has noise and echo removed, which would remove the
+        # sweeps too. Measuring always needs the real one.
+        if not name or name.startswith(OUR_NODE_PREFIX):
             continue
         out.append(devices.Sink(
             id=int(obj.get("id", 0)), name=name,
@@ -291,6 +293,9 @@ class Measurement:
             on_step("Starting the microphone")
         self._rec = host.spawn([
             "pw-record", f"--target={source}", "--rate=48000", "--channels=1", "--format=f32",
+            # If the microphone goes away, fail instead of quietly recording
+            # the system default, which may be our cleaned-up microphone.
+            "--properties={ node.dont-fallback = true node.linger = true }",
             str(rec_path),
         ])
         if self._rec is None:
@@ -317,6 +322,8 @@ class Measurement:
                     self._rec.kill()
         if on_step:
             on_step("Analysing")
+        if not rec_path.exists() or rec_path.stat().st_size < 1000:
+            raise RuntimeError("Nothing was recorded. Is the microphone still connected?")
         data, rate = read_wav(rec_path)
         if rate != plan.rate:
             raise RuntimeError(f"The recording came back at {rate} Hz instead of {plan.rate} Hz")

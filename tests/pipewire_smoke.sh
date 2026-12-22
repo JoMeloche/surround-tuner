@@ -49,3 +49,35 @@ PY
   if grep -qiE "error|failed" "$work/$kind.log"; then echo "FAIL: $kind logged errors"; cat "$work/$kind.log"; exit 1; fi
   kill $eng; wait $eng 2>/dev/null || true
 done
+
+# The microphone is a separate engine with its own config. Without a plugin
+# (SURROUND_TUNER_PLUGIN_DIR) only the variant that doesn't need it is checked.
+mics="webrtc-only"
+if [ -n "${SURROUND_TUNER_PLUGIN_DIR:-}" ]; then mics="$mics full no-echo"; fi
+for kind in $mics; do
+  python3 - "$kind" "$work" <<'PY'
+import os
+import sys
+from pathlib import Path
+from surround_tuner.engine.micconfig import mic_config
+from surround_tuner.model import Profile
+kind, work = sys.argv[1], Path(sys.argv[2])
+p = Profile(output_device="fake_x4")
+p.mic.enabled = True
+p.mic.device = "fake_mic"
+p.mic.echo = kind != "no-echo"
+plugin = None if kind == "webrtc-only" else os.environ["SURROUND_TUNER_PLUGIN_DIR"] + "/mic_cleanup.so"
+(work / f"mic-{kind}.conf").write_text(mic_config(p, plugin))
+PY
+  pipewire -c "$work/mic-$kind.conf" >"$work/mic-$kind.log" 2>&1 &
+  eng=$!
+  sleep 1.5
+  if ! pw-cli ls Node | grep -q 'node.name = "surround_tuner.mic"'; then
+    echo "FAIL: mic $kind config did not create the microphone"; cat "$work/mic-$kind.log"; exit 1
+  fi
+  if grep -qiE "error|failed" "$work/mic-$kind.log"; then
+    echo "FAIL: mic $kind logged errors"; cat "$work/mic-$kind.log"; exit 1
+  fi
+  echo "ok: mic $kind"
+  kill $eng; wait $eng 2>/dev/null || true
+done

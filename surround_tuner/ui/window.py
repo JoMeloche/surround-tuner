@@ -7,6 +7,7 @@ from .pages.autoeq import AutoEqPage
 from .pages.bass import BassPage
 from .pages.centre import CentrePage
 from .pages.equalizer import EqualizerPage
+from .pages.microphone import MicrophonePage
 from .pages.overview import OverviewPage
 from .pages.room import RoomPage
 from .pages.speakers import SpeakersPage
@@ -31,6 +32,7 @@ class MainWindow(Adw.ApplicationWindow):
             Virtual3DPage(ctl),
             CentrePage(ctl),
             TvInputPage(ctl),
+            MicrophonePage(ctl),
             RoomPage(ctl),
             AutoEqPage(ctl),
         ]

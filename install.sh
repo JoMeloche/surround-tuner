@@ -59,5 +59,9 @@ if systemctl --user is-active --quiet surround-tuner-engine.service 2>/dev/null;
     systemctl --user restart surround-tuner-engine.service || true
 fi
 
+if systemctl --user is-active --quiet surround-tuner-mic.service 2>/dev/null; then
+    systemctl --user restart surround-tuner-mic.service || true
+fi
+
 say "Done! Open \"Surround Tuner\" from your app menu, or run:"
 echo "    flatpak run $APP_ID"
