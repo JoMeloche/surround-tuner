@@ -2,28 +2,36 @@ from __future__ import annotations
 
 from gi.repository import Adw, Gtk
 
+from ..session import Session
+from .background import Background
 from .controller import Controller
 from .pages.autoeq import AutoEqPage
 from .pages.bass import BassPage
 from .pages.centre import CentrePage
 from .pages.equalizer import EqualizerPage
 from .pages.overview import OverviewPage
+from .pages.phone_remote import PhoneRemotePage
+from .pages.profiles import ProfilesPage
 from .pages.room import RoomPage
 from .pages.speakers import SpeakersPage
 from .pages.surround import SurroundPage
 from .pages.tv_input import TvInputPage
 from .pages.virtual3d import Virtual3DPage
+from .profile_menu import ProfileMenu
 
 
 class MainWindow(Adw.ApplicationWindow):
-    def __init__(self, app: Adw.Application, ctl: Controller) -> None:
+    def __init__(self, app: Adw.Application, ctl: Controller, session: Session) -> None:
         super().__init__(application=app, title="Surround Tuner")
         self.set_default_size(1120, 760)
         self.set_size_request(360, 480)
         self.ctl = ctl
+        self.session = session
+        background = Background(ctl, session)
 
         self.pages = [
             OverviewPage(ctl),
+            ProfilesPage(ctl, session, background),
             SpeakersPage(ctl),
             BassPage(ctl),
             EqualizerPage(ctl),
@@ -33,6 +41,7 @@ class MainWindow(Adw.ApplicationWindow):
             TvInputPage(ctl),
             RoomPage(ctl),
             AutoEqPage(ctl),
+            PhoneRemotePage(ctl, session, background),
         ]
         soon: set[str] = set()
 
@@ -69,6 +78,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.content_title = Adw.WindowTitle(title="Overview")
         content_header = Adw.HeaderBar()
         content_header.set_title_widget(self.content_title)
+        content_header.pack_start(ProfileMenu(ctl, lambda: self.show_page("profiles")))
         self.banner = Adw.Banner(button_label="Retry")
         self.banner.connect("button-clicked", lambda _b: ctl.apply())
         content_view = Adw.ToolbarView()
@@ -90,6 +100,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.add_breakpoint(bp)
 
         ctl.on_status(self._status)
+        ctl.on_switched(self._switched)
         self.sidebar.select_row(self.sidebar.get_row_at_index(0))
 
     def _menu(self):
@@ -121,5 +132,13 @@ class MainWindow(Adw.ApplicationWindow):
         else:
             self.banner.set_revealed(False)
 
-    def toast(self, text: str) -> None:
-        self.toasts.add_toast(Adw.Toast(title=text, timeout=3))
+    def _switched(self, saved, auto: bool) -> None:
+        if auto:
+            self.toast(f"Switched to “{saved.name}”")
+
+    def toast(self, text: str, button: str | None = None, action=None) -> None:
+        toast = Adw.Toast(title=text, timeout=6 if button else 3, use_markup=False)
+        if button:
+            toast.set_button_label(button)
+            toast.connect("button-clicked", lambda _t: action())
+        self.toasts.add_toast(toast)

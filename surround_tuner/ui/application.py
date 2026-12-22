@@ -5,6 +5,8 @@ from pathlib import Path
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from .. import __version__, paths
+from ..ownership import owner_lock, window_lock
+from ..session import Session
 from .controller import Controller
 from .window import MainWindow
 
@@ -16,7 +18,9 @@ class Application(Adw.Application):
         super().__init__(application_id=paths.APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
         GLib.set_application_name("Surround Tuner")
         self.ctl: Controller | None = None
+        self.session: Session | None = None
         self.window: MainWindow | None = None
+        self._locks = (window_lock(paths.app_dir()), owner_lock(paths.app_dir()))
 
     def do_startup(self) -> None:
         Adw.Application.do_startup(self)
@@ -35,11 +39,25 @@ class Application(Adw.Application):
 
     def do_activate(self) -> None:
         if self.window is None:
+            # Ask the background process to step aside, and wait until it has.
+            for lock in self._locks:
+                lock.acquire(timeout=4)
             self.ctl = Controller()
-            self.window = MainWindow(self, self.ctl)
+            self.session = Session(self.ctl)
+            self.window = MainWindow(self, self.ctl, self.session)
+            self.session.start()
             # Find devices, then apply the saved profile.
             self.ctl.refresh_sinks(then=self.ctl.apply)
         self.window.present()
+
+    def do_shutdown(self) -> None:
+        if self.session is not None:
+            self.session.stop()
+            self.ctl.finish()
+        # The background process takes over from here, if it is on.
+        for lock in self._locks:
+            lock.release()
+        Adw.Application.do_shutdown(self)
 
     def _about(self, *_args) -> None:
         about = Adw.AboutWindow(

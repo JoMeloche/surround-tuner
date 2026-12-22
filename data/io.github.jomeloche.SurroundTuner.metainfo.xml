@@ -23,6 +23,8 @@
       <li>Atmos-style virtual 3D height for speakers</li>
       <li>Room correction with a microphone</li>
       <li>Auto EQ for speakers and headphones</li>
+      <li>Profiles that switch automatically with what is playing</li>
+      <li>A phone remote for volume and profiles</li>
     </ul>
   </description>
   <launchable type="desktop-id">io.github.jomeloche.SurroundTuner.desktop</launchable>

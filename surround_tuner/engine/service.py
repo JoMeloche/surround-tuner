@@ -83,6 +83,22 @@ def format_params(controls: dict[str, float]) -> str:
     return "{ params = [ " + " ".join(parts) + " ] }"
 
 
+def format_upmix_params(profile: Profile) -> str:
+    """The upmix settings as live stream properties."""
+    u = profile.upmix
+    on = profile.enabled and u.enabled
+    method = u.method if u.method in ("psd", "simple") else "psd"
+    values: dict[str, object] = {
+        "channelmix.upmix": on,
+        "channelmix.upmix-method": method if on else "none",
+        "channelmix.lfe-cutoff": float(u.lfe_cutoff_hz) if on else 0.0,
+        "channelmix.fc-cutoff": float(u.fc_cutoff_hz) if on else 0.0,
+        "channelmix.rear-delay": float(u.rear_delay_ms) if on else 0.0,
+        "channelmix.stereo-widen": float(u.stereo_widen) if on else 0.0,
+    }
+    return "{ params = [ " + " ".join(f"{json.dumps(k)} {json.dumps(v)}" for k, v in values.items()) + " ] }"
+
+
 def peak_dbfs(pcm_s16le: bytes) -> float:
     """Peak of raw signed 16-bit little-endian PCM, in dBFS (-120 for silence)."""
     import array
@@ -105,10 +121,15 @@ class Engine:
         self._child: subprocess.Popen | None = None
         self._structure: str | None = None
         self._has_systemd: bool | None = None
+        # pipewire-pulse reads the upmix settings when it starts. While apps
+        # are playing it isn't restarted; see _apply_upmix.
+        self.upmix_restart_pending = False
         try:
             # Remember the running graph's shape across app restarts, so
             # opening the app doesn't restart the engine.
-            self._structure = json.loads(self._state_path().read_text()).get("structure")
+            state = json.loads(self._state_path().read_text())
+            self._structure = state.get("structure")
+            self.upmix_restart_pending = state.get("upmix_restart_pending") is True
         except (OSError, ValueError, AttributeError):
             pass
 
@@ -117,7 +138,9 @@ class Engine:
         return paths.app_dir() / "engine-state.json"
 
     def _save_state(self) -> None:
-        _write_if_changed(self._state_path(), json.dumps({"structure": self._structure}))
+        _write_if_changed(self._state_path(), json.dumps({
+            "structure": self._structure, "upmix_restart_pending": self.upmix_restart_pending,
+        }))
 
     # ---- graph ----------------------------------------------------------
 
@@ -186,10 +209,29 @@ class Engine:
                     changed = True
             else:
                 changed |= _write_if_changed(path, text)
-        if changed:
-            # Only pipewire-pulse needs a restart; native clients read
-            # client.conf when they next start.
-            host.run(["systemctl", "--user", "try-restart", "pipewire-pulse.service"], timeout=15)
+        if changed or self.upmix_restart_pending:
+            self.push_upmix(profile)
+
+    def push_upmix(self, profile: Profile) -> None:
+        """Bring apps in line with the upmix settings.
+
+        Streams that exist now are changed live. New streams get the settings
+        from pipewire-pulse, which only reads them when it starts, but
+        restarting it would cut off every app that is playing. So that waits
+        until nothing plays through it.
+        """
+        dump = devices.pw_dump()
+        params = format_upmix_params(profile)
+        for node_id in devices.app_stream_ids(dump):
+            host.run(["pw-cli", "set-param", str(node_id), "Props", params])
+        if devices.pulse_streams_exist(dump):
+            self.upmix_restart_pending = True
+            self._save_state()
+            return
+        self.upmix_restart_pending = False
+        self._save_state()
+        # Native clients read client.conf when they next start.
+        host.run(["systemctl", "--user", "try-restart", "pipewire-pulse.service"], timeout=15)
 
     # ---- service control -------------------------------------------------
 

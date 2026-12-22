@@ -44,3 +44,85 @@
 .eq-curve {
   margin-top: 6px;
 }
+
+/* ---- profiles ---- */
+
+.profile-card {
+  padding: 16px;
+  border-radius: 16px;
+  min-width: 128px;
+  min-height: 96px;
+}
+
+.profile-card.active {
+  background: linear-gradient(135deg, #2f6fd8 0%, #7a4fe0 55%, #b14fc9 100%);
+  color: white;
+  box-shadow: 0 6px 18px alpha(#3a2f8f, 0.25);
+}
+
+/* The edit button sits on top of the active card. */
+.profile-card.active + button {
+  color: white;
+}
+
+.profile-card.new {
+  background: none;
+  border: 2px dashed alpha(currentColor, 0.2);
+  box-shadow: none;
+}
+
+.profile-card.new:hover {
+  background-color: alpha(currentColor, 0.05);
+}
+
+.profile-tile {
+  padding: 10px;
+  border-radius: 12px;
+  background-color: alpha(#7a4fe0, 0.14);
+  color: @accent_color;
+}
+
+.profile-card.active .profile-tile {
+  background-color: alpha(white, 0.2);
+  color: white;
+}
+
+.profile-sub {
+  opacity: 0.7;
+}
+
+.profile-card.active .profile-sub {
+  opacity: 0.9;
+}
+
+.icon-choice {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+}
+
+.icon-choice:checked {
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+}
+
+.profile-menu {
+  background: none;
+}
+
+.profile-menu > row {
+  border-radius: 8px;
+}
+
+/* ---- phone remote ---- */
+
+.qr {
+  border-radius: 16px;
+}
+
+.pair-code {
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: 4px;
+  font-feature-settings: "tnum";
+}

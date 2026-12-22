@@ -6,6 +6,11 @@ import sys
 
 
 def main() -> int:
+    if "--agent" in sys.argv[1:]:
+        from .agent import main as agent_main
+
+        return agent_main()
+
     import gi
 
     gi.require_version("Gtk", "4.0")

@@ -33,6 +33,14 @@ def profile_path() -> Path:
     return app_dir() / "profile.json"
 
 
+def profiles_path() -> Path:
+    return app_dir() / "profiles.json"
+
+
+def remote_path() -> Path:
+    return app_dir() / "remote.json"
+
+
 def engine_conf_path() -> Path:
     return app_dir() / "engine.conf"
 
@@ -47,6 +55,10 @@ def virtual3d_dir() -> Path:
 
 def systemd_unit_path() -> Path:
     return host_config_dir() / "systemd" / "user" / "surround-tuner-engine.service"
+
+
+def agent_unit_path() -> Path:
+    return host_config_dir() / "systemd" / "user" / "surround-tuner-agent.service"
 
 
 def upmix_dropin_paths() -> list[Path]:
