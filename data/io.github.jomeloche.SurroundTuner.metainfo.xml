@@ -25,6 +25,8 @@
       <li>Auto EQ for speakers and headphones</li>
       <li>Live level meters for every speaker</li>
       <li>Night mode, dialogue boost, volume leveling and footstep boost</li>
+      <li>Profiles that switch automatically with what is playing</li>
+      <li>A phone remote for volume and profiles</li>
     </ul>
   </description>
   <launchable type="desktop-id">io.github.jomeloche.SurroundTuner.desktop</launchable>

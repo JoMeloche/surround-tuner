@@ -14,9 +14,9 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 |---|---|
 | ![3D Sound](docs/screenshots/virtual3d.png) | ![Sound modes](docs/screenshots/modes.png) |
 
-| Levels |
-|---|
-| ![Levels](docs/screenshots/levels.png) |
+| Levels | Profiles |
+|---|---|
+| ![Levels](docs/screenshots/levels.png) | ![Profiles](docs/screenshots/profiles.png) |
 
 ## Features
 
@@ -38,6 +38,8 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 | **Dialogue boost**: voices come forward, the rest steps back while someone speaks | ✅ |
 | **Volume leveling**: TV, games and music at a similar loudness | ✅ |
 | **Footstep boost** for games, like Creative's Scout Mode | ✅ |
+| **Profiles**: save a sound for Movies, PS5 or Music, and switch by hand or automatically when an app or the TV input starts playing ([how it works](docs/profiles-and-remote.md)) | ✅ |
+| **Phone remote**: volume, mute, profile and quick settings from your phone's browser. Off by default, and only for phones you pair ([setup](docs/profiles-and-remote.md#phone-remote)) | ✅ |
 | Android TV | 🔭 later |
 
 ## Install on Bazzite (or any Linux with Flatpak)
@@ -86,26 +88,28 @@ flatpak run org.flatpak.Builder --user --install --force-clean \
 7. **3D Sound** (optional): turn on Virtual 3D and pick a preset (Movies, Music or Games), then adjust Height and Width by ear.
 8. **Sound modes** (optional): switch on night mode, dialogue boost, volume leveling or footstep boost from the Overview page, and adjust them on the Sound modes page.
 9. **TV input** (optional): play the TV's sound through your speakers. See [TV input setup](docs/tv-input.md).
+10. **Profiles** (optional): press **New profile** for each thing you do, and choose the app or TV input that starts it. See [Profiles and phone remote](docs/profiles-and-remote.md).
 
-Changes apply instantly. The processing keeps running when you close the window, and starts again when you log in. Turn it off with the switch on the Overview page.
+Changes apply instantly and are saved in the profile you're using. The processing keeps running when you close the window, and starts again when you log in. Turn it off with the switch on the Overview page.
 
 ## How it works
 
 - The app writes a PipeWire config to `~/.config/surround-tuner/engine.conf` and runs it as its own small PipeWire process, the systemd user service `surround-tuner-engine.service`. It creates a virtual 7.1 device called **Surround Tuner**; apps play into it, and the processed sound goes to your sound card. Your main PipeWire server is never restarted.
 - The DSP is PipeWire's built-in **filter-chain**: per channel a copy → crossover → EQ → delay → gain → polarity chain, plus a bass mixer for the subwoofer. Moving a slider updates the running graph live (`pw-cli set-param`), with no dropouts.
-- **Upmixing** uses PipeWire's own channel mixer, enabled for every stereo stream with a drop-in in `~/.config/pipewire/{client,client-rt,pipewire-pulse}.conf.d/90-surround-tuner-upmix.conf`. Apps that were already playing pick it up after a restart.
+- **Upmixing** uses PipeWire's own channel mixer, enabled for every stereo stream with a drop-in in `~/.config/pipewire/{client,client-rt,pipewire-pulse}.conf.d/90-surround-tuner-upmix.conf`. Streams that are already playing are changed live.
 - **Virtual 3D** is a stage at the start of the graph. Each pair's side signal (L − R) is played again through an *elevation filter* (from the Brown & Duda pinna model plus Blauert's 8 kHz "above" band), decorrelated and delayed 4 ms like a ceiling reflection, which creates four virtual height speakers. Width is first-order crosstalk cancellation on the side signal only, so voices in the middle stay put. Lift is a gentle elevation filter on the front three. The filters are generated once into `~/.config/surround-tuner/virtual3d/`, and every amount is a live mixer gain.
 - **Sound modes** (night mode, dialogue boost, volume leveling, footstep boost) run in a small LADSPA plugin of our own, `plugin/surround_tuner_dsp.c`, at the start of the graph. It sees all eight channels at once, so the sound image never shifts, and it ends in a limiter so boosts can't clip. With every mode off, sound passes through unchanged. It adds under 3 ms. The app copies the plugin to `~/.config/surround-tuner/plugins/`; if your PipeWire can't load it, the engine runs without it.
 - **TV input** adds a PipeWire loopback that records the chosen input (such as the X4's optical in) and plays it into the Surround Tuner device, upmixed to 7.1, so it goes through the same processing as the PC's own sound.
 - **TV as centre** adds a PipeWire combine-stream sink that sends 7 channels to the sound card and the centre to the TV.
 - **Level meters** listen to the Surround Tuner device and to its output with `pw-record`, only while a page with meters is on screen. They don't touch the audio path or keep the sound card awake.
-- Settings are saved in `~/.config/surround-tuner/profile.json`.
+- **Auto-switch and the phone remote** run inside the app while its window is open. When it is closed, a small background process does it, the systemd user service `surround-tuner-agent.service`. It is only installed and running while one of the two is turned on.
+- The settings in use are saved in `~/.config/surround-tuner/profile.json`, your profiles in `profiles.json` and paired phones in `remote.json` next to it.
 
 ### Uninstall
 
 ```bash
-systemctl --user disable --now surround-tuner-engine.service
-rm -f ~/.config/systemd/user/surround-tuner-engine.service \
+systemctl --user disable --now surround-tuner-engine.service surround-tuner-agent.service
+rm -f ~/.config/systemd/user/surround-tuner-{engine,agent}.service \
       ~/.config/pipewire/*.conf.d/90-surround-tuner-upmix.conf
 rm -rf ~/.config/surround-tuner
 flatpak uninstall --user io.github.jomeloche.SurroundTuner
@@ -115,7 +119,7 @@ systemctl --user restart pipewire-pulse
 ## Troubleshooting
 
 - **No sound after turning it on**: check that the system output is "Surround Tuner" and that the X4 is on a 7.1 profile. `systemctl --user status surround-tuner-engine` and `journalctl --user -u surround-tuner-engine` show engine errors.
-- **Stereo only plays on the front speakers**: open the **Levels** page to see which speakers get sound, then restart the app that's playing (upmixing applies to streams started after it was turned on).
+- **Stereo only plays on the front speakers**: open the **Levels** page to see which speakers get sound, then switch **Upmix stereo to 7.1** off and on again while it plays. If that doesn't help, restart the app that's playing.
 - **See the generated config**: menu → *Open config folder*.
 
 ## Development
@@ -147,6 +151,11 @@ Layout:
 surround_tuner/
   model.py          the profile (speakers, EQ, bass, upmix, TV centre)
   dsp/              biquad design, HRIR synthesis, test noise
+  profiles.py       saved profiles: what they hold, triggers, templates
+  autoswitch.py     which profile to use, from what is playing
+  session.py        runs auto-switch and the phone remote
+  agent.py          the background process, for when the window is closed
+  remote/           phone remote: web server, pairing, QR code and the page
   engine/           profile → PipeWire filter-chain config, service control, devices
   updates.py        finding, downloading and installing new versions
   ui/               GTK4/libadwaita window, pages and custom widgets

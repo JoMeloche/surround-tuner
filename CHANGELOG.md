@@ -26,6 +26,15 @@
 - **Footstep boost.** Lifts footsteps and other quiet detail in games, and holds back loud shots and rumble.
 - All four are on the new Sound modes page and as buttons on the Overview page, and switch without interrupting the sound.
 
+## Unreleased
+
+### New
+- **Profiles.** Save a sound for each thing you do, such as Movies, PS5 or Music, and switch from any page. A profile can start by itself when an app or the TV input plays, and the app goes back to the one you were using afterwards. Speaker setup and room correction are shared, so you only measure once. Your current settings become the first profile, *Everyday*.
+- **Phone remote.** Change the volume, profile and quick settings from your phone's browser. It is off by default, and only phones you pair with a QR code or a 6-digit code can use it.
+
+### Changed
+- Turning upmixing on or off now reaches apps that are already playing, without cutting off their sound.
+
 ## 0.2.1 (2026-12-13)
 
 ### Changed

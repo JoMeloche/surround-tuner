@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f3fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131120" media="(prefers-color-scheme: dark)">
+<title>Surround Tuner</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main id="remote" hidden>
+  <header>
+    <img src="/icon.svg" alt="" width="40" height="40">
+    <div>
+      <h1>Surround Tuner</h1>
+      <p id="status" role="status"></p>
+    </div>
+  </header>
+
+  <section id="volume" aria-label="Volume">
+    <div class="vol-top">
+      <span id="vol-text">0</span>
+      <button id="mute" type="button" aria-pressed="false">Mute</button>
+    </div>
+    <div id="slider" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100">
+      <div id="fill"></div>
+      <span class="grip-hint">Slide to change</span>
+    </div>
+    <div class="vol-steps">
+      <button type="button" id="down" aria-label="Quieter">&minus;</button>
+      <button type="button" id="up" aria-label="Louder">+</button>
+    </div>
+  </section>
+
+  <section id="toggles" aria-label="Quick settings"></section>
+
+  <section>
+    <h2>Profile</h2>
+    <div id="profiles"></div>
+    <label id="auto-row"><span>Switch automatically</span><input id="auto" type="checkbox" role="switch"></label>
+  </section>
+
+  <footer><button id="forget" type="button">Unpair this phone</button></footer>
+</main>
+
+<main id="pair" hidden>
+  <img src="/icon.svg" alt="" width="88" height="88">
+  <h1>Pair this phone</h1>
+  <p>On your PC, open Surround Tuner, go to <b>Phone remote</b> and press <b>Pair a phone</b>. Then type the code.</p>
+  <form id="pair-form">
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000"
+           aria-label="6-digit code">
+    <p id="pair-error" role="alert"></p>
+    <button type="submit" class="primary">Pair</button>
+  </form>
+</main>
+<noscript>This remote needs JavaScript.</noscript>
+</body>
+</html>
