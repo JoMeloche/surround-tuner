@@ -77,3 +77,19 @@
 .update-card progressbar trough {
   background-color: alpha(white, 0.3);
 }
+
+/* Sound mode buttons on the Overview page. */
+.mode-toggle {
+  padding: 14px 6px;
+  border-radius: 14px;
+  font-weight: 600;
+}
+
+.mode-toggle:checked {
+  color: white;
+  background: linear-gradient(135deg, #2f6fd8 0%, #7a4fe0 100%);
+}
+
+.mode-toggle:checked:hover {
+  background: linear-gradient(135deg, #3b7be4 0%, #865bec 100%);
+}

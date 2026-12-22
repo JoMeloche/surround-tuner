@@ -17,6 +17,15 @@
 ### Fixed
 - The TV input's signal light said “Playing” even when the input was silent, on PipeWire versions whose recorder adds a file header.
 
+## Unreleased
+
+### New
+- **Night mode.** Loud moments get quieter, quiet ones clearer, and the bass calmer. Voices in the centre have their own control, so an explosion doesn't pull them down.
+- **Dialogue boost.** Raises and brightens voices and lowers everything else while someone speaks. Also works on plain stereo.
+- **Volume leveling.** Brings the TV, games and music to a similar loudness, without flattening quiet scenes.
+- **Footstep boost.** Lifts footsteps and other quiet detail in games, and holds back loud shots and rumble.
+- All four are on the new Sound modes page and as buttons on the Overview page, and switch without interrupting the sound.
+
 ## 0.2.1 (2026-12-13)
 
 ### Changed

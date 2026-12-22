@@ -10,11 +10,12 @@ pipewire >/dev/null 2>&1 &
 pw=$!
 trap 'kill $pw 2>/dev/null || true; pkill -f "pipewire -c $work" || true' EXIT
 sleep 1
-for kind in speakers speakers-tv speakers-input headphones speakers-3d headphones-3d; do
+for kind in speakers speakers-tv speakers-input headphones speakers-3d headphones-3d modes headphones-modes; do
   python3 - "$kind" "$work" <<'PY'
 import sys
 from pathlib import Path
 from surround_tuner.dsp import hrir, virtual3d
+from surround_tuner.engine import dynamics
 from surround_tuner.engine.graph import build_graph
 from surround_tuner.engine.pwconfig import engine_config
 from surround_tuner.model import EqBand, Profile
@@ -34,7 +35,12 @@ v3 = ""
 if kind.endswith("-3d"):
     p.virtual3d.enabled = True
     v3 = str(virtual3d.ensure_kernels(work, 45))
-(work / f"{kind}.conf").write_text(engine_config(p, build_graph(p, str(work / "hrir.wav"), v3)))
+dsp = ""
+if kind.endswith("modes"):
+    p.night.enabled = p.dialogue.enabled = p.leveling.enabled = p.footsteps.enabled = True
+    dsp = str(work / dynamics.LIBRARY)
+    assert dynamics.compile_plugin(Path(dsp)), "could not compile the plugin"
+(work / f"{kind}.conf").write_text(engine_config(p, build_graph(p, str(work / "hrir.wav"), v3, dsp)))
 PY
   pipewire -c "$work/$kind.conf" >"$work/$kind.log" 2>&1 &
   eng=$!
@@ -44,6 +50,15 @@ PY
   fi
   if [ "$kind" = speakers-input ] && ! pw-cli ls Node | grep -q 'node.name = "surround_tuner.input"'; then
     echo "FAIL: $kind config did not create the input loopback"; cat "$work/$kind.log"; exit 1
+  fi
+  if [ "$kind" = modes ]; then
+    # Night mode must be switchable while the engine runs.
+    id=$(pw-cli ls Node | awk '/^[[:space:]]*id /{gsub(",","",$2); id=$2} /node.name = "surround_tuner"$/{print id}')
+    pw-cli set-param "$id" Props '{ params = [ "modes:Night strength" 0.25 ] }' >/dev/null
+    sleep 0.3
+    if ! pw-cli enum-params "$id" Props | grep -A1 '"modes:Night strength"' | grep -q 'Float 0.25'; then
+      echo "FAIL: live change of a sound mode was ignored"; pw-cli enum-params "$id" Props; exit 1
+    fi
   fi
   echo "ok: $kind"
   if grep -qiE "error|failed" "$work/$kind.log"; then echo "FAIL: $kind logged errors"; cat "$work/$kind.log"; exit 1; fi

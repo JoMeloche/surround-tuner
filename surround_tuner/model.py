@@ -186,6 +186,41 @@ class Virtual3D:
 
 
 @dataclass
+class NightMode:
+    """Evens out loud and quiet moments and calms the bass, so films stay
+    clear at low volume without waking anyone."""
+
+    enabled: bool = False
+    strength: float = 0.5  # 0 (gentle) to 1 (strongest)
+    bass_cut_db: float = 6.0
+
+
+@dataclass
+class DialogueBoost:
+    """Raises and brightens voices, and lowers the rest while someone speaks."""
+
+    enabled: bool = False
+    amount: float = 0.5
+
+
+@dataclass
+class VolumeLeveling:
+    """Keeps every source at about the same loudness."""
+
+    enabled: bool = False
+    target_lufs: float = -22.0
+    max_boost_db: float = 9.0
+
+
+@dataclass
+class FootstepBoost:
+    """Lifts quiet detail such as footsteps in games."""
+
+    enabled: bool = False
+    amount: float = 0.5
+
+
+@dataclass
 class ExternalInput:
     """Play an input of the sound card (such as the X4's optical in, fed by a
     TV) through Surround Tuner, so consoles and TV apps get the same upmix,
@@ -229,6 +264,10 @@ class Profile:
     room: RoomCorrection = field(default_factory=RoomCorrection)
     virtual3d: Virtual3D = field(default_factory=Virtual3D)
     external_input: ExternalInput = field(default_factory=ExternalInput)
+    night: NightMode = field(default_factory=NightMode)
+    dialogue: DialogueBoost = field(default_factory=DialogueBoost)
+    leveling: VolumeLeveling = field(default_factory=VolumeLeveling)
+    footsteps: FootstepBoost = field(default_factory=FootstepBoost)
 
     # ---- derived values -------------------------------------------------
 
@@ -276,6 +315,10 @@ class Profile:
             "room": RoomCorrection,
             "virtual3d": Virtual3D,
             "external_input": ExternalInput,
+            "night": NightMode,
+            "dialogue": DialogueBoost,
+            "leveling": VolumeLeveling,
+            "footsteps": FootstepBoost,
         }
         parts = {k: _from_dict(c, data.pop(k, None)) for k, c in nested.items()}
         parts["headphones"].eq = [EqBand.from_dict(b) if isinstance(b, dict) else b

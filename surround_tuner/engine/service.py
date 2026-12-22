@@ -15,6 +15,8 @@ import hashlib
 import json
 import math
 import subprocess
+import threading
+import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -24,10 +26,13 @@ from .. import paths
 from ..dsp import hrir
 from ..dsp import virtual3d as v3_kernels
 from ..model import MODE_HEADPHONES, Profile
-from . import devices, host
+from . import devices, dynamics, host
 from .graph import Graph, build_graph
 from .pcm import PcmDecoder
 from .pwconfig import INPUT_CAPTURE_NAME, SINK_NAME, engine_config, upmix_dropin, uses_input
+
+TONE_SECONDS = 2.0
+START_TIMEOUT_S = 6.0
 
 UNIT_NAME = "surround-tuner-engine.service"
 
@@ -102,6 +107,10 @@ class Engine:
         self._child: subprocess.Popen | None = None
         self._structure: str | None = None
         self._has_systemd: bool | None = None
+        self._tone_timer: threading.Timer | None = None
+        # The sound modes plugin: its path, None before the first look, or ""
+        # when this system can't run it.
+        self._plugin: str | None = None
         try:
             # Remember the running graph's shape across app restarts, so
             # opening the app doesn't restart the engine.
@@ -130,8 +139,15 @@ class Engine:
             return ""
         return str(v3_kernels.ensure_kernels(paths.virtual3d_dir(), profile.virtual3d.elevation_deg))
 
+    @property
+    def modes_available(self) -> bool:
+        """False once we know night mode and the other sound modes can't run."""
+        return self._plugin != ""
+
     def build(self, profile: Profile) -> Graph:
-        return build_graph(profile, self.hrir_path(profile), self.virtual3d_path(profile))
+        if self._plugin is None:
+            self._plugin = dynamics.ensure_plugin()
+        return build_graph(profile, self.hrir_path(profile), self.virtual3d_path(profile), self._plugin)
 
     # ---- applying -------------------------------------------------------
 
@@ -159,6 +175,14 @@ class Engine:
                 return ApplyResult("live")
 
         ok, msg = self.restart()
+        if ok and self._plugin:
+            if self._wait_running():
+                dynamics.remove_old_plugins(self._plugin)
+            else:
+                # PipeWire refuses the whole graph when it can't load a
+                # plugin. Sound matters more than the sound modes.
+                self._plugin = ""
+                return self.apply(profile)
         if ok:
             self._structure = structure
             self._controls = controls
@@ -224,6 +248,18 @@ class Engine:
     def is_running(self) -> bool:
         return devices.find_node_id(SINK_NAME) is not None
 
+    def _wait_running(self) -> bool:
+        """Wait for a fresh engine to create its device. It must show up twice
+        in a row, so one that is just crashing doesn't count."""
+        end = time.monotonic() + START_TIMEOUT_S
+        seen = 0
+        while time.monotonic() < end:
+            time.sleep(0.25)
+            seen = seen + 1 if self.is_running() else 0
+            if seen == 2:
+                return True
+        return False
+
     # ---- helpers for the UI ---------------------------------------------
 
     @staticmethod
@@ -259,16 +295,29 @@ class Engine:
         return res.ok
 
     def test_tone(self, channel: str) -> None:
-        """Play two seconds of pink noise on one channel of the virtual sink."""
+        """Play two seconds of pink noise on one channel of the virtual sink.
+        The sound modes step aside meanwhile, so speaker levels can be
+        compared with them on."""
         self.stop_tone()
+        self._bypass_modes()
         noise = paths.app_dir() / "pink-noise.wav"
         if not noise.exists():
             from ..dsp.noise import pink_noise
 
-            hrir.write_wav_float(noise, pink_noise(2.0, 48000)[None, :], 48000)
+            hrir.write_wav_float(noise, pink_noise(TONE_SECONDS, 48000)[None, :], 48000)
         self._tone = host.spawn([
             "pw-play", f"--target={SINK_NAME}", f"--channel-map={channel}", str(noise),
         ])
+
+    def _bypass_modes(self) -> None:
+        if not self._plugin:
+            return
+        if self._tone_timer is not None:
+            self._tone_timer.cancel()
+        self.set_controls({dynamics.BYPASS: 1.0})
+        self._tone_timer = threading.Timer(TONE_SECONDS + 1.0, self.set_controls, [{dynamics.BYPASS: 0.0}])
+        self._tone_timer.daemon = True
+        self._tone_timer.start()
 
     def stop_tone(self) -> None:
         if self._tone is not None and self._tone.poll() is None:

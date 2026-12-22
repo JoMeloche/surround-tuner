@@ -9,6 +9,7 @@ from .pages.bass import BassPage
 from .pages.centre import CentrePage
 from .pages.equalizer import EqualizerPage
 from .pages.levels import LevelsPage
+from .pages.modes import ModesPage
 from .pages.overview import OverviewPage
 from .pages.room import RoomPage
 from .pages.speakers import SpeakersPage
@@ -28,6 +29,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.pages = [
             OverviewPage(ctl),
             LevelsPage(ctl),
+            ModesPage(ctl),
             SpeakersPage(ctl),
             BassPage(ctl),
             EqualizerPage(ctl),
