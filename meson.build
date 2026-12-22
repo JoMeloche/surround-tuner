@@ -1,4 +1,4 @@
-project('surround-tuner', 'c', version: '0.2.1', meson_version: '>= 0.62.0',
+project('surround-tuner', 'c', version: '0.3.0', meson_version: '>= 0.62.0',
   default_options: ['buildtype=release', 'c_std=gnu11', 'warning_level=2'])
 
 app_id = 'io.github.jomeloche.SurroundTuner'

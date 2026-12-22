@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-22)
 
 ### New
 - **Night mode.** Loud moments get quieter, quiet ones clearer, and the bass calmer. Voices in the centre have their own control, so an explosion doesn't pull them down.
