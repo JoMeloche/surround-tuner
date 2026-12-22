@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **Updates from inside the app.** A card in the sidebar tells you when a new version is out, shows what changed and installs it with one click, while your sound keeps playing. Automatic checks can be turned off under *Check for updates* in the menu.
+- **What's new** in the menu lists the changes in every version.
+
+### Changed
+- The install line now downloads a ready-made build instead of compiling the app, so it's much faster. Add `-s -- --source` to build the latest code.
+
 ## 0.2.1 (2026-12-13)
 
 ### Changed

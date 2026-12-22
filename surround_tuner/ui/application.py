@@ -27,6 +27,8 @@ class Application(Adw.Application):
         Gtk.StyleContext.add_provider_for_display(display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
         for name, cb in (("about", self._about), ("open-config", self._open_config),
+                         ("updates", lambda *_: self.window.show_updates(check=True)),
+                         ("whats-new", lambda *_: self.window.show_whats_new()),
                          ("quit", lambda *_: self.quit())):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", cb)

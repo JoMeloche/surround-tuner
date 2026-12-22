@@ -39,9 +39,19 @@ One line, in a terminal:
 curl -fsSL https://raw.githubusercontent.com/jomeloche/surround-tuner/main/install.sh | bash
 ```
 
-It downloads the code to `~/.local/share/surround-tuner/src`, installs the build tools and the GNOME 51 runtime from Flathub (first time only), builds the app and installs it for your user. Then open **Surround Tuner** from your app menu, or run `flatpak run io.github.jomeloche.SurroundTuner`.
+It installs the newest release for your user, plus the GNOME 51 runtime from Flathub the first time. If a release has no ready-made build for your PC, it builds the app from source instead. Then open **Surround Tuner** from your app menu, or run `flatpak run io.github.jomeloche.SurroundTuner`.
 
-To update later, run the same line again. It pulls the latest code and rebuilds.
+### Updates
+
+The app looks for a new version when it opens. When there is one, a card appears at the bottom of the sidebar: click it, read what's new and press **Update**. Your sound keeps playing while it installs, and **Restart now** opens the new version. You can also check yourself from the menu → *Check for updates*, where automatic checks can be turned off.
+
+Versions before 0.3.0 don't have this yet: run the install line above once more to get it.
+
+To try the latest code before it is released, build it from source:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jomeloche/surround-tuner/main/install.sh | bash -s -- --source
+```
 
 <details>
 <summary>Manual steps</summary>
@@ -115,6 +125,10 @@ pip install pytest numpy
 python3 -m pytest
 ```
 
+### Releasing
+
+Change the version in `surround_tuner/__init__.py`, `meson.build`, `pyproject.toml` and the metainfo file, and rename the changelog's "Unreleased" section to `## X.Y.Z (date)`. When that lands on `main` and CI passes, CI publishes the GitHub release with the Flatpak bundle attached, and the app offers it as an update.
+
 Layout:
 
 ```
@@ -122,6 +136,7 @@ surround_tuner/
   model.py          the profile (speakers, EQ, bass, upmix, TV centre)
   dsp/              biquad design, HRIR synthesis, test noise
   engine/           profile → PipeWire filter-chain config, service control, devices
+  updates.py        finding, downloading and installing new versions
   ui/               GTK4/libadwaita window, pages and custom widgets
 flatpak/            Flatpak manifest
 data/               desktop file, AppStream metadata, icons

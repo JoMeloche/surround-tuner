@@ -37,3 +37,41 @@ jobs:
           bundle: surround-tuner.flatpak
           manifest-path: flatpak/io.github.jomeloche.SurroundTuner.yml
           cache-key: flatpak-builder-${{ github.sha }}
+
+  release:
+    # When main carries a version that has no GitHub release yet, publish one
+    # with the bundle built above. The app's "Check for updates" and install.sh
+    # both download that bundle.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, pipewire, flatpak]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          version=$(python3 scripts/release_notes.py version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # The list includes drafts and, unlike "view", tells "no release" from "GitHub is down".
+          tags=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
+          if grep -qxF "v$version" <<< "$tags"; then
+            echo "v$version is already released"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.version.outputs.publish
+        uses: actions/download-artifact@v4
+        with:
+          name: surround-tuner-x86_64.flatpak
+      - if: steps.version.outputs.publish
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 scripts/release_notes.py notes > notes.md
+          mv surround-tuner.flatpak "surround-tuner-$VERSION-x86_64.flatpak"
+          gh release create "v$VERSION" "surround-tuner-$VERSION-x86_64.flatpak" \
+            --target "$GITHUB_SHA" --title "Surround Tuner $VERSION" --notes-file notes.md
