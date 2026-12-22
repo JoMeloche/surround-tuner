@@ -236,6 +236,29 @@ class ExternalInput:
     upmix: bool = True
 
 
+@dataclass
+class MicCleanup:
+    """Clean up the microphone for voice chat. Apps record from a virtual
+    microphone; the real one is left alone, so room correction can still
+    measure with it."""
+
+    enabled: bool = False
+    # PipeWire node name of the real microphone (an Audio/Source).
+    device: str | None = None
+    # Make the cleaned microphone the system default while it is on.
+    use_for_all_apps: bool = True
+    noise: bool = True
+    noise_strength: float = 0.75  # 0 to 1
+    # Remove what the speakers play (game, film, other people's voices).
+    echo: bool = True
+    # Mute between sentences: below this speech probability the mic closes.
+    gate: bool = False
+    gate_threshold: float = 0.5
+    auto_level: bool = True
+    gain_db: float = 0.0
+    low_cut: bool = True
+
+
 LATENCY_MIN_MS = 1.0
 LATENCY_MAX_MS = 100.0
 
@@ -268,6 +291,7 @@ class Profile:
     dialogue: DialogueBoost = field(default_factory=DialogueBoost)
     leveling: VolumeLeveling = field(default_factory=VolumeLeveling)
     footsteps: FootstepBoost = field(default_factory=FootstepBoost)
+    mic: MicCleanup = field(default_factory=MicCleanup)
 
     # ---- derived values -------------------------------------------------
 
@@ -319,6 +343,7 @@ class Profile:
             "dialogue": DialogueBoost,
             "leveling": VolumeLeveling,
             "footsteps": FootstepBoost,
+            "mic": MicCleanup,
         }
         parts = {k: _from_dict(c, data.pop(k, None)) for k, c in nested.items()}
         parts["headphones"].eq = [EqBand.from_dict(b) if isinstance(b, dict) else b

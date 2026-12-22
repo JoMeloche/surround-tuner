@@ -27,6 +27,7 @@
       <li>Night mode, dialogue boost, volume leveling and footstep boost</li>
       <li>Profiles that switch automatically with what is playing</li>
       <li>A phone remote for volume and profiles</li>
+      <li>Microphone cleanup for voice chat: noise and echo removal</li>
     </ul>
   </description>
   <launchable type="desktop-id">io.github.jomeloche.SurroundTuner.desktop</launchable>

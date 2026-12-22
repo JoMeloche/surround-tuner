@@ -11,6 +11,7 @@ from .pages.bass import BassPage
 from .pages.centre import CentrePage
 from .pages.equalizer import EqualizerPage
 from .pages.levels import LevelsPage
+from .pages.microphone import MicrophonePage
 from .pages.modes import ModesPage
 from .pages.overview import OverviewPage
 from .pages.phone_remote import PhoneRemotePage
@@ -45,6 +46,7 @@ class MainWindow(Adw.ApplicationWindow):
             Virtual3DPage(ctl),
             CentrePage(ctl),
             TvInputPage(ctl),
+            MicrophonePage(ctl),
             RoomPage(ctl),
             AutoEqPage(ctl),
             PhoneRemotePage(ctl, session, background),

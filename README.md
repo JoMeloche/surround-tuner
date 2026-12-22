@@ -18,6 +18,10 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 |---|---|
 | ![Levels](docs/screenshots/levels.png) | ![Profiles](docs/screenshots/profiles.png) |
 
+| Microphone |
+|---|
+| ![Microphone](docs/screenshots/microphone.png) |
+
 ## Features
 
 | Feature | Status |
@@ -40,6 +44,7 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 | **Footstep boost** for games, like Creative's Scout Mode | ✅ |
 | **Profiles**: save a sound for Movies, PS5 or Music, and switch by hand or automatically when an app or the TV input starts playing ([how it works](docs/profiles-and-remote.md)) | ✅ |
 | **Phone remote**: volume, mute, profile and quick settings from your phone's browser. Off by default, and only for phones you pair ([setup](docs/profiles-and-remote.md#phone-remote)) | ✅ |
+| **Microphone cleanup** for voice chat: removes background noise and the sound of your own speakers, evens out your loudness, and can mute while you're not talking | ✅ |
 | Android TV | 🔭 later |
 
 ## Install on Bazzite (or any Linux with Flatpak)
@@ -89,6 +94,7 @@ flatpak run org.flatpak.Builder --user --install --force-clean \
 8. **Sound modes** (optional): switch on night mode, dialogue boost, volume leveling or footstep boost from the Overview page, and adjust them on the Sound modes page.
 9. **TV input** (optional): play the TV's sound through your speakers. See [TV input setup](docs/tv-input.md).
 10. **Profiles** (optional): press **New profile** for each thing you do, and choose the app or TV input that starts it. See [Profiles and phone remote](docs/profiles-and-remote.md).
+11. **Microphone** (optional): turn on **Microphone cleanup** and pick your microphone. Every app then records from **Surround Tuner Microphone**. Use **Record a test** to hear it with and without cleanup.
 
 Changes apply instantly and are saved in the profile you're using. The processing keeps running when you close the window, and starts again when you log in. Turn it off with the switch on the Overview page.
 
@@ -100,6 +106,7 @@ Changes apply instantly and are saved in the profile you're using. The processin
 - **Virtual 3D** is a stage at the start of the graph. Each pair's side signal (L − R) is played again through an *elevation filter* (from the Brown & Duda pinna model plus Blauert's 8 kHz "above" band), decorrelated and delayed 4 ms like a ceiling reflection, which creates four virtual height speakers. Width is first-order crosstalk cancellation on the side signal only, so voices in the middle stay put. Lift is a gentle elevation filter on the front three. The filters are generated once into `~/.config/surround-tuner/virtual3d/`, and every amount is a live mixer gain.
 - **Sound modes** (night mode, dialogue boost, volume leveling, footstep boost) run in a small LADSPA plugin of our own, `plugin/surround_tuner_dsp.c`, at the start of the graph. It sees all eight channels at once, so the sound image never shifts, and it ends in a limiter so boosts can't clip. With every mode off, sound passes through unchanged. It adds under 3 ms. The app copies the plugin to `~/.config/surround-tuner/plugins/`; if your PipeWire can't load it, the engine runs without it.
 - **TV input** adds a PipeWire loopback that records the chosen input (such as the X4's optical in) and plays it into the Surround Tuner device, upmixed to 7.1, so it goes through the same processing as the PC's own sound.
+- **Microphone cleanup** runs as a second, separate service (`surround-tuner-mic.service`), so changing speaker settings never interrupts a call. The microphone first goes through WebRTC's echo canceller (part of PipeWire), which listens to what your sound card plays and removes it. Then a small plugin built around [RNNoise](https://github.com/xiph/rnnoise), a neural network trained on speech, removes noise and evens out loudness. It adds about 30 ms, plus PipeWire's buffers. The real microphone is only on while an app records, and room correction always uses it directly, without cleanup.
 - **TV as centre** adds a PipeWire combine-stream sink that sends 7 channels to the sound card and the centre to the TV.
 - **Level meters** listen to the Surround Tuner device and to its output with `pw-record`, only while a page with meters is on screen. They don't touch the audio path or keep the sound card awake.
 - **Auto-switch and the phone remote** run inside the app while its window is open. When it is closed, a small background process does it, the systemd user service `surround-tuner-agent.service`. It is only installed and running while one of the two is turned on.
@@ -108,8 +115,8 @@ Changes apply instantly and are saved in the profile you're using. The processin
 ### Uninstall
 
 ```bash
-systemctl --user disable --now surround-tuner-engine.service surround-tuner-agent.service
-rm -f ~/.config/systemd/user/surround-tuner-{engine,agent}.service \
+systemctl --user disable --now surround-tuner-{engine,agent,mic}.service
+rm -f ~/.config/systemd/user/surround-tuner-{engine,agent,mic}.service \
       ~/.config/pipewire/*.conf.d/90-surround-tuner-upmix.conf
 rm -rf ~/.config/surround-tuner
 flatpak uninstall --user io.github.jomeloche.SurroundTuner
@@ -131,6 +138,8 @@ The app is Python 3 with GTK 4 and libadwaita. On a regular distro you can run i
 # Debian/Ubuntu: sudo apt install gcc python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 python3-numpy
 python3 -m surround_tuner
 ```
+
+Microphone cleanup needs the plugin in `plugin/`, which the Flatpak builds for you. To build it from source, install [RNNoise 0.2](https://github.com/xiph/rnnoise/releases) as a static library, run `meson setup _build && meson compile -C _build`, and start the app with `SURROUND_TUNER_PLUGIN_DIR=$PWD/_build`. Without it the app uses WebRTC's simpler noise removal.
 
 On Bazzite, build the Flatpak as above instead (the base system is read-only).
 
@@ -159,7 +168,7 @@ surround_tuner/
   engine/           profile → PipeWire filter-chain config, service control, devices
   updates.py        finding, downloading and installing new versions
   ui/               GTK4/libadwaita window, pages and custom widgets
-plugin/             the sound modes plugin, in C
+plugin/             the sound modes and microphone noise removal plugins, in C
 flatpak/            Flatpak manifest
 data/               desktop file, AppStream metadata, icons
 ```

@@ -22,7 +22,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y pipewire pipewire-bin python3-numpy gcc
+      - run: sudo apt-get update && sudo apt-get install -y pipewire pipewire-bin python3-numpy python3-pytest meson gcc
+      - name: Build the microphone plugin
+        run: |
+          curl -fsSL -o /tmp/rnnoise.tar.gz https://github.com/xiph/rnnoise/releases/download/v0.2/rnnoise-0.2.tar.gz
+          echo "90fce4b00b9ff24c08dbfe31b82ffd43bae383d85c5535676d28b0a2b11c0d37  /tmp/rnnoise.tar.gz" | sha256sum -c
+          mkdir /tmp/rnnoise && tar -C /tmp/rnnoise --strip-components=1 -xf /tmp/rnnoise.tar.gz
+          (cd /tmp/rnnoise && ./configure --prefix=/tmp/rnnoise-install --enable-static --disable-shared \
+            --with-pic --enable-x86-rtcd --disable-examples --disable-doc && make -j"$(nproc)" install)
+          PKG_CONFIG_PATH=/tmp/rnnoise-install/lib/pkgconfig meson setup _build -Dmic_plugin=enabled
+          meson compile -C _build
+          echo "SURROUND_TUNER_PLUGIN_DIR=$PWD/_build" >> "$GITHUB_ENV"
+      - run: python3 -m pytest -q tests/test_mic_plugin.py
       - run: tests/pipewire_smoke.sh
 
   flatpak:

@@ -15,6 +15,7 @@ from gi.repository import GLib
 from .. import paths
 from ..engine import devices
 from ..engine.meters import LevelMonitor
+from ..engine.mic import MicEngine
 from ..engine.service import ApplyResult, Engine
 from ..model import Profile
 from ..profiles import ProfileStore, SavedProfile
@@ -29,9 +30,12 @@ class Controller:
         self.store = ProfileStore.load(paths.profiles_path(), self.profile)
         self.engine = Engine()
         self.levels = LevelMonitor()
+        self.mic = MicEngine()
         self.sinks: list[devices.Sink] = []
         self.last_result: ApplyResult | None = None
+        self.last_mic_result: ApplyResult | None = None
         self._status_listeners: list[Callable[[ApplyResult], None]] = []
+        self._mic_listeners: list[Callable[[ApplyResult], None]] = []
         self._sinks_listeners: list[Callable[[], None]] = []
         self._profile_listeners: list[Callable[[], None]] = []
         self._store_listeners: list[Callable[[], None]] = []
@@ -45,6 +49,9 @@ class Controller:
 
     def on_status(self, cb: Callable[[ApplyResult], None]) -> None:
         self._status_listeners.append(cb)
+
+    def on_mic_status(self, cb: Callable[[ApplyResult], None]) -> None:
+        self._mic_listeners.append(cb)
 
     def on_sinks(self, cb: Callable[[], None]) -> None:
         self._sinks_listeners.append(cb)
@@ -97,6 +104,7 @@ class Controller:
             self._worker.join(timeout=20)
         if waiting:
             self.engine.apply(self.profile)
+            self.mic.apply(self.profile)
         self._pending = False
 
     # ---- saved profiles ---------------------------------------------------
@@ -133,16 +141,25 @@ class Controller:
                 result = self.engine.apply(snapshot)
             except Exception as exc:  # report, never crash the UI
                 result = ApplyResult("error", str(exc))
-            GLib.idle_add(self._applied, result)
+            # The microphone is its own service: neither one failing or
+            # restarting touches the other.
+            try:
+                mic_result = self.mic.apply(snapshot)
+            except Exception as exc:
+                mic_result = ApplyResult("error", str(exc))
+            GLib.idle_add(self._applied, result, mic_result)
 
         self._worker = threading.Thread(target=work, daemon=True)
         self._worker.start()
 
-    def _applied(self, result: ApplyResult) -> bool:
+    def _applied(self, result: ApplyResult, mic_result: ApplyResult) -> bool:
         self._busy = False
         self.last_result = result
+        self.last_mic_result = mic_result
         for cb in self._status_listeners:
             cb(result)
+        for cb in self._mic_listeners:
+            cb(mic_result)
         if self._pending:
             self._pending = False
             self.apply()
