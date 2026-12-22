@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 (2026-12-22)
+
+### Fixed
+- The update button in 0.3.0 couldn't install new versions and only offered the download page. If you have 0.3.0, run the install line once more to get this version; updates work from the app after that.
+
 ## 0.3.0 (2026-12-22)
 
 ### New

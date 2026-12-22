@@ -61,7 +61,7 @@ It installs the newest release for your user, plus the GNOME 51 runtime from Fla
 
 The app looks for a new version when it opens. When there is one, a card appears at the bottom of the sidebar: click it, read what's new and press **Update**. Your sound keeps playing while it installs, and **Restart now** opens the new version. You can also check yourself from the menu → *Check for updates*, where automatic checks can be turned off.
 
-Versions before 0.3.0 don't have this yet: run the install line above once more to get it.
+Versions before 0.3.1 can't do this yet: run the install line above once more to get it.
 
 To try the latest code before it is released, build it from source:
 

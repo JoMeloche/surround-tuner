@@ -60,6 +60,13 @@ def test_finds_newest_and_collects_notes():
     assert found.bundle.sha256 == "ab" * 32
 
 
+def test_owner_name_in_links_can_have_capitals():
+    real = asset("0.3.0")
+    real["browser_download_url"] = real["browser_download_url"].replace("jomeloche", "JoMeloche")
+    found = updates.find_update([release("v0.3.0", [real])], current="0.2.1", machine="x86_64")
+    assert found.bundle.url == real["browser_download_url"]
+
+
 def test_up_to_date():
     assert updates.find_update([release("v0.2.1")], current="0.2.1") is None
     assert updates.find_update([], current="0.2.1") is None
