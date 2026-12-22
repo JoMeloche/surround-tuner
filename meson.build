@@ -7,6 +7,9 @@ pkgdatadir = get_option('prefix') / get_option('datadir') / 'surround-tuner'
 # The Python package, including its CSS and icons.
 install_subdir('surround_tuner', install_dir: pkgdatadir, exclude_directories: ['__pycache__'])
 
+# Shown by the app as "What's new".
+install_data('CHANGELOG.md', install_dir: pkgdatadir)
+
 conf = configuration_data()
 conf.set('pkgdatadir', pkgdatadir)
 configure_file(

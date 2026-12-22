@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from gi.repository import Adw, Gtk
 
+from .. import __version__, paths, updates
 from .controller import Controller
 from .pages.autoeq import AutoEqPage
 from .pages.bass import BassPage
@@ -13,6 +14,7 @@ from .pages.speakers import SpeakersPage
 from .pages.surround import SurroundPage
 from .pages.tv_input import TvInputPage
 from .pages.virtual3d import Virtual3DPage
+from .updates import AVAILABLE, UpdateCard, UpdateDialog, Updater, WhatsNewDialog
 
 
 class MainWindow(Adw.ApplicationWindow):
@@ -63,6 +65,8 @@ class MainWindow(Adw.ApplicationWindow):
         side_header.pack_end(menu)
         side_view.add_top_bar(side_header)
         side_view.set_content(Gtk.ScrolledWindow(child=self.sidebar, vexpand=True))
+        self.updater = Updater()
+        side_view.add_bottom_bar(UpdateCard(self.updater, self.show_updates))
         sidebar_page = Adw.NavigationPage(title="Surround Tuner", child=side_view)
 
         # ---- content ---------------------------------------------------------
@@ -92,10 +96,18 @@ class MainWindow(Adw.ApplicationWindow):
         ctl.on_status(self._status)
         self.sidebar.select_row(self.sidebar.get_row_at_index(0))
 
+        self._update_dialog: UpdateDialog | None = None
+        self._announced = ""
+        self.updater.listen(self._announce_update)
+        self.updater.start_auto_check()
+        self._welcome_new_version()
+
     def _menu(self):
         from gi.repository import Gio
 
         menu = Gio.Menu()
+        menu.append("Check for updates", "app.updates")
+        menu.append("What’s new", "app.whats-new")
         menu.append("Open config folder", "app.open-config")
         menu.append("About Surround Tuner", "app.about")
         return menu
@@ -120,6 +132,51 @@ class MainWindow(Adw.ApplicationWindow):
             self.banner.set_revealed(True)
         else:
             self.banner.set_revealed(False)
+
+    # ---- updates -------------------------------------------------------------
+
+    def show_updates(self, check: bool = False) -> None:
+        if check and self.updater.state != AVAILABLE:
+            self.updater.check()
+        if self._update_dialog is None:
+            self._update_dialog = UpdateDialog(self.updater, self._restart_app)
+            self._update_dialog.connect("closed", self._updates_closed)
+            self._update_dialog.present(self)
+
+    def _updates_closed(self, _dialog) -> None:
+        self._update_dialog = None
+
+    def show_whats_new(self, since: str = "") -> None:
+        WhatsNewDialog(since).present(self)
+
+    def _announce_update(self) -> None:
+        # The sidebar card is out of sight on narrow windows, so say it there too.
+        u = self.updater
+        if (u.state == AVAILABLE and self.split.get_collapsed() and self._update_dialog is None
+                and self._announced != u.update.version):
+            self._announced = u.update.version
+            self._action_toast(f"Version {u.update.version} is available", "View", self.show_updates)
+
+    def _welcome_new_version(self) -> None:
+        previous = self.updater.settings.note_running_version()
+        if previous:
+            self._action_toast(f"Updated to version {__version__}", "What’s new",
+                               lambda: self.show_whats_new(previous))
+
+    def _action_toast(self, text: str, button: str, on_click) -> None:
+        toast = Adw.Toast(title=text, button_label=button, timeout=10)
+        toast.connect("button-clicked", lambda _t: on_click())
+        self.toasts.add_toast(toast)
+
+    def _restart_app(self) -> None:
+        def done(ok) -> None:
+            if ok is True:
+                self.ctl.profile.save(paths.profile_path())  # a change made just now may still be waiting
+                self.get_application().quit()
+            else:
+                self.toast("Could not reopen the app. Close it and open it again.")
+
+        self.ctl.run_async(lambda: updates.reopen(self.updater.where), done)
 
     def toast(self, text: str) -> None:
         self.toasts.add_toast(Adw.Toast(title=text, timeout=3))
