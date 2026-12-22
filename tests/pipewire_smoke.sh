@@ -75,7 +75,8 @@ PY
   if ! pw-cli ls Node | grep -q 'node.name = "surround_tuner.mic"'; then
     echo "FAIL: mic $kind config did not create the microphone"; cat "$work/mic-$kind.log"; exit 1
   fi
-  if grep -qiE "error|failed" "$work/mic-$kind.log"; then
+  # Realtime priority is optional, and CI has no session bus to ask for it.
+  if grep -v "mod\.rt" "$work/mic-$kind.log" | grep -qiE "error|failed"; then
     echo "FAIL: mic $kind logged errors"; cat "$work/mic-$kind.log"; exit 1
   fi
   echo "ok: mic $kind"
