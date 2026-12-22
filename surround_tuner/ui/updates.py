@@ -373,7 +373,7 @@ class UpdateDialog(Adw.Dialog):
         if checking:
             self._status_page(None, "Checking for updates…", "")
         elif u.state == ERROR:
-            self._status_page("network-error-symbolic", "Couldn’t check for updates", u.error)
+            self._status_page("st-offline-symbolic", "Couldn’t check for updates", u.error)
             self.status_button.set_label("Try again")
         elif u.state == CURRENT:
             self._status_page("st-check-symbolic", "You’re up to date",
