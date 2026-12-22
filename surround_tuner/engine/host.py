@@ -57,6 +57,20 @@ def spawn(argv: list[str]) -> subprocess.Popen | None:
         return None
 
 
+def open_stream(argv: list[str]) -> subprocess.Popen | None:
+    """Start a command and read its stdout as it runs. The command also ends
+    when the app goes away: its pipe closes, and on the host side of the
+    Flatpak ``--watch-bus`` stops it."""
+    full = host_argv(argv)
+    if full[0] == "flatpak-spawn":
+        full.insert(1, "--watch-bus")
+    try:
+        return subprocess.Popen(full, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return None
+
+
 def has_command(name: str) -> bool:
     if in_flatpak():
         return run(["sh", "-c", f"command -v {name}"], timeout=5).ok

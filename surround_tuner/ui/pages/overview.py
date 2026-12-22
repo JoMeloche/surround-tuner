@@ -3,8 +3,11 @@ from __future__ import annotations
 from gi.repository import Adw, Gtk
 
 from ...engine.graph import suggested_preamp_db
+from ...engine.meters import IN, OUT
 from ...engine.service import ApplyResult
 from ...model import MODE_HEADPHONES, MODE_SPEAKERS
+from ..widgets.level_feed import LevelFeed
+from ..widgets.meter_bars import MeterBars
 from .base import Page
 
 
@@ -41,6 +44,17 @@ class OverviewPage(Page):
         hero_group = Adw.PreferencesGroup()
         hero_group.add(hero)
         self.add(hero_group)
+
+        # ---- live levels -------------------------------------------------
+        live = Adw.PreferencesGroup(title="Live levels")
+        more = Gtk.Button(label="Details", valign=Gtk.Align.CENTER, tooltip_text="Open the Levels page")
+        more.add_css_class("flat")
+        more.connect("clicked", lambda _b: self.get_root().show_page("levels"))
+        live.set_header_suffix(more)
+        self.bars = MeterBars(height=130, compact=True)
+        live.add(self.bars)
+        self.add(live)
+        self.feed = LevelFeed(ctl, self.bars, (OUT, IN), self._level_frame)
 
         # ---- output ------------------------------------------------------
         out = Adw.PreferencesGroup(
@@ -91,6 +105,14 @@ class OverviewPage(Page):
         ctl.on_sinks(self._fill_devices)
         ctl.on_status(self._status)
         self.refresh()
+
+    def _level_frame(self, moved: bool, _dt: float) -> None:
+        if moved:
+            phones = self.profile.mode == MODE_HEADPHONES
+            # On headphones show the virtual speakers, not the two ears.
+            self.bars.levels = self.feed[IN if phones else OUT]
+            self.bars.off = {c for c, s in self.profile.speakers.items() if not s.enabled}
+            self.bars.queue_draw()
 
     # ---- callbacks ---------------------------------------------------------
 

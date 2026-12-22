@@ -14,6 +14,7 @@ from gi.repository import GLib
 
 from .. import paths
 from ..engine import devices
+from ..engine.meters import LevelMonitor
 from ..engine.service import ApplyResult, Engine
 from ..model import Profile
 
@@ -24,6 +25,7 @@ class Controller:
     def __init__(self) -> None:
         self.profile = Profile.load(paths.profile_path())
         self.engine = Engine()
+        self.levels = LevelMonitor()
         self.sinks: list[devices.Sink] = []
         self.last_result: ApplyResult | None = None
         self._status_listeners: list[Callable[[ApplyResult], None]] = []

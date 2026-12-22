@@ -9,6 +9,14 @@
 ### Changed
 - The install line now downloads a ready-made build instead of compiling the app, so it's much faster. Add `-s -- --source` to build the latest code.
 
+## Unreleased
+
+### New
+- **Live level meters.** The new Levels page shows which of the 8 speakers are playing and how loud, on a map of the room and on meters with peak markers. Switch between what apps play and what your speakers get. It warns you when the sound is too loud, with a button that lowers the preamp to fit, and when only stereo is arriving because the upmix isn't reaching an app. The Overview page has a small version, and speakers light up on the Speakers page.
+
+### Fixed
+- The TV input's signal light said “Playing” even when the input was silent, on PipeWire versions whose recorder adds a file header.
+
 ## 0.2.1 (2026-12-13)
 
 ### Changed

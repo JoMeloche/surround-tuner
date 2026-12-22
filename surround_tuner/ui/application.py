@@ -35,6 +35,11 @@ class Application(Adw.Application):
             self.add_action(action)
         self.set_accels_for_action("app.quit", ["<Control>q"])
 
+    def do_shutdown(self) -> None:
+        if self.ctl is not None:
+            self.ctl.levels.close()
+        Adw.Application.do_shutdown(self)
+
     def do_activate(self) -> None:
         if self.window is None:
             self.ctl = Controller()

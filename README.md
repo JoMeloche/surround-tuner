@@ -14,6 +14,10 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 |---|
 | ![3D Sound](docs/screenshots/virtual3d.png) |
 
+| Levels |
+|---|
+| ![Levels](docs/screenshots/levels.png) |
+
 ## Features
 
 | Feature | Status |
@@ -25,6 +29,7 @@ A modern Linux audio app that brings Sound Blaster–style features to any 7.1 s
 | **TV/monitor as the centre speaker** over HDMI/DisplayPort, with delay compensation | ✅ |
 | **TV input**: play your TV, PS5, Switch or TV apps through the speakers via the X4's optical in, with upmix, bass redirection and EQ ([setup](docs/tv-input.md)) | ✅ |
 | **Headphone virtual 7.1** (built-in HRIR, or any HeSuVi `hrir.wav`) | ✅ |
+| **Live level meters**: see which of the 8 speakers are playing and how loud, before and after processing, with warnings when the sound is too loud or the upmix isn't reaching an app | ✅ |
 | Test noise per speaker | ✅ |
 | **Room correction** with a microphone: measures each speaker's level, distance and in-room response, then corrects them. Supports mic calibration files and averaging several seats | ✅ |
 | **Auto EQ**: load a speaker's measured response (FRD/CSV/REW) and fit an EQ to a flat, house or Harman target, or pick any of 8,800+ headphones from the AutoEq database. Works together with room correction: room correction re-fits on top of it, so nothing is corrected twice | ✅ |
@@ -87,6 +92,7 @@ Changes apply instantly. The processing keeps running when you close the window,
 - **Virtual 3D** is a stage at the start of the graph. Each pair's side signal (L − R) is played again through an *elevation filter* (from the Brown & Duda pinna model plus Blauert's 8 kHz "above" band), decorrelated and delayed 4 ms like a ceiling reflection, which creates four virtual height speakers. Width is first-order crosstalk cancellation on the side signal only, so voices in the middle stay put. Lift is a gentle elevation filter on the front three. The filters are generated once into `~/.config/surround-tuner/virtual3d/`, and every amount is a live mixer gain.
 - **TV input** adds a PipeWire loopback that records the chosen input (such as the X4's optical in) and plays it into the Surround Tuner device, upmixed to 7.1, so it goes through the same processing as the PC's own sound.
 - **TV as centre** adds a PipeWire combine-stream sink that sends 7 channels to the sound card and the centre to the TV.
+- **Level meters** listen to the Surround Tuner device and to its output with `pw-record`, only while a page with meters is on screen. They don't touch the audio path or keep the sound card awake.
 - Settings are saved in `~/.config/surround-tuner/profile.json`.
 
 ### Uninstall
@@ -103,7 +109,7 @@ systemctl --user restart pipewire-pulse
 ## Troubleshooting
 
 - **No sound after turning it on**: check that the system output is "Surround Tuner" and that the X4 is on a 7.1 profile. `systemctl --user status surround-tuner-engine` and `journalctl --user -u surround-tuner-engine` show engine errors.
-- **Stereo only plays on the front speakers**: restart the app that's playing (upmixing applies to streams started after it was turned on).
+- **Stereo only plays on the front speakers**: open the **Levels** page to see which speakers get sound, then restart the app that's playing (upmixing applies to streams started after it was turned on).
 - **See the generated config**: menu → *Open config folder*.
 
 ## Development
