@@ -18,12 +18,15 @@ import subprocess
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+import numpy as np
+
 from .. import paths
 from ..dsp import hrir
 from ..dsp import virtual3d as v3_kernels
 from ..model import MODE_HEADPHONES, Profile
 from . import devices, host
 from .graph import Graph, build_graph
+from .pcm import PcmDecoder
 from .pwconfig import INPUT_CAPTURE_NAME, SINK_NAME, engine_config, upmix_dropin, uses_input
 
 UNIT_NAME = "surround-tuner-engine.service"
@@ -83,16 +86,10 @@ def format_params(controls: dict[str, float]) -> str:
     return "{ params = [ " + " ".join(parts) + " ] }"
 
 
-def peak_dbfs(pcm_s16le: bytes) -> float:
-    """Peak of raw signed 16-bit little-endian PCM, in dBFS (-120 for silence)."""
-    import array
-    import sys
-
-    samples = array.array("h")
-    samples.frombytes(pcm_s16le[: len(pcm_s16le) // 2 * 2])
-    if sys.byteorder == "big":
-        samples.byteswap()
-    peak = max((abs(v) for v in samples), default=0)
+def peak_dbfs(pcm_s16: bytes) -> float:
+    """Peak of what ``pw-record --format=s16 -`` wrote, in dBFS (-120 for silence)."""
+    samples = PcmDecoder(1, "i2").feed(pcm_s16)
+    peak = int(np.abs(samples.astype(np.int32)).max(initial=0))
     if peak == 0:
         return -120.0
     return max(-120.0, 20 * math.log10(peak / 32768.0))
