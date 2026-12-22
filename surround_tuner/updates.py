@@ -71,10 +71,11 @@ def arch() -> str:
 
 
 def _bundle(release: dict, machine: str) -> Bundle | None:
+    # GitHub writes the owner's name with its own capitals in these links.
     for asset in release.get("assets") or []:
         name, url = asset.get("name", ""), asset.get("browser_download_url", "")
         kind, _, digest = (asset.get("digest") or "").partition(":")
-        if (name.endswith(f"-{machine}.flatpak") and url.startswith(DOWNLOAD_PREFIX)
+        if (name.endswith(f"-{machine}.flatpak") and url.lower().startswith(DOWNLOAD_PREFIX.lower())
                 and asset.get("state", "uploaded") == "uploaded"
                 and kind == "sha256" and digest):
             return Bundle(url, int(asset.get("size") or 0), digest.lower())
