@@ -45,6 +45,10 @@ def virtual3d_dir() -> Path:
     return app_dir() / "virtual3d"
 
 
+def plugins_dir() -> Path:
+    return app_dir() / "plugins"
+
+
 def systemd_unit_path() -> Path:
     return host_config_dir() / "systemd" / "user" / "surround-tuner-engine.service"
 

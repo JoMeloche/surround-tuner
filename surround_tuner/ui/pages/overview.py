@@ -5,6 +5,7 @@ from gi.repository import Adw, Gtk
 from ...engine.graph import suggested_preamp_db
 from ...engine.service import ApplyResult
 from ...model import MODE_HEADPHONES, MODE_SPEAKERS
+from ..widgets.mode_toggles import ModeToggles
 from .base import Page
 
 
@@ -41,6 +42,17 @@ class OverviewPage(Page):
         hero_group = Adw.PreferencesGroup()
         hero_group.add(hero)
         self.add(hero_group)
+
+        # ---- sound modes ----------------------------------------------------
+        modes = Adw.PreferencesGroup(title="Sound modes")
+        more = Gtk.Button(label="Adjust", valign=Gtk.Align.CENTER)
+        more.add_css_class("flat")
+        more.connect("clicked", lambda _b: self.get_root().show_page("modes"))
+        modes.set_header_suffix(more)
+        self.mode_toggles = ModeToggles(ctl)
+        self._syncs.append(self.mode_toggles.sync)
+        modes.add(self.mode_toggles)
+        self.add(modes)
 
         # ---- output ------------------------------------------------------
         out = Adw.PreferencesGroup(

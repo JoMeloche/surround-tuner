@@ -5,6 +5,9 @@ Speaker mode, per channel::
     input -> copy -> [LR4 high-pass] -> master EQ -> speaker EQ -> delay -> gain -> [invert] -> output
                   \\-> [LR4 low-pass] --------------------------------> bass mixer -> LFE chain
 
+The sound modes (night mode, dialogue boost, volume leveling and footstep
+boost) run first, on all channels at once (see ``dynamics.py``).
+
 With Virtual 3D on, a stage between the inputs and these chains adds the
 virtual height speakers, width and lift (see ``virtual3d.py``).
 
@@ -26,7 +29,7 @@ from typing import Any
 
 from ..dsp import biquad
 from ..model import CHANNELS, MAIN_CHANNELS, MODE_HEADPHONES, EqBand, Profile
-from . import virtual3d
+from . import dynamics, virtual3d
 
 MAX_DELAY_S = 1.0
 
@@ -63,8 +66,12 @@ class Graph:
     # ---- building -------------------------------------------------------
 
     def add(self, name: str, label: str, control: dict[str, float] | None = None,
-            config: dict[str, Any] | None = None) -> str:
-        node: dict[str, Any] = {"type": "builtin", "name": name, "label": label}
+            config: dict[str, Any] | None = None, plugin: str | None = None) -> str:
+        """``plugin`` is the path of a LADSPA plugin; without it ``label`` is
+        one of PipeWire's builtin filters."""
+        node: dict[str, Any] = {"type": "ladspa" if plugin else "builtin", "name": name, "label": label}
+        if plugin:
+            node["plugin"] = plugin
         if config is not None:
             node["config"] = config
         if control:
@@ -144,23 +151,25 @@ def _add_lr4(g: Graph, cur: str, prefix: str, kind: str, freq: float) -> str:
     return g.chain(cur, f"{prefix}2", "bq_raw", config=cfg)
 
 
-def _add_inputs(g: Graph, p: Profile, v3_path: str, with_width: bool) -> dict[str, str]:
-    """One copy node per input channel, then Virtual 3D if it is on. Returns
-    the port each channel's processing starts from."""
+def _add_inputs(g: Graph, p: Profile, v3_path: str, with_width: bool, dsp_path: str) -> dict[str, str]:
+    """One copy node per input channel, then the sound modes, then Virtual 3D
+    if it is on. Returns the port each channel's processing starts from."""
     sources = {}
     for ch in CHANNELS:
         n = ch.lower()
         g.add(f"in_{n}", "copy")
         g.inputs.append(f"in_{n}:In")
         sources[ch] = f"in_{n}:Out"
+    if dsp_path:
+        sources = dynamics.add_stage(g, p, sources, dsp_path)
     if p.virtual3d.enabled and v3_path:
         sources = virtual3d.add_stage(g, p.virtual3d, sources, v3_path, with_width=with_width)
     return sources
 
 
-def build_speaker_graph(p: Profile, v3_path: str = "") -> Graph:
+def build_speaker_graph(p: Profile, v3_path: str = "", dsp_path: str = "") -> Graph:
     g = Graph()
-    sources = _add_inputs(g, p, v3_path, with_width=True)
+    sources = _add_inputs(g, p, v3_path, with_width=True, dsp_path=dsp_path)
     delays = p.channel_delays_s()
     lfe = p.speakers["LFE"]
     bass_on = p.bass.enabled and lfe.enabled
@@ -208,11 +217,11 @@ def build_speaker_graph(p: Profile, v3_path: str = "") -> Graph:
     return g
 
 
-def build_headphone_graph(p: Profile, hrir_path: str, v3_path: str = "") -> Graph:
+def build_headphone_graph(p: Profile, hrir_path: str, v3_path: str = "", dsp_path: str = "") -> Graph:
     g = Graph(channels_out=("FL", "FR"))
     # Headphones have no crosstalk to cancel, so Virtual 3D brings height
     # and lift only.
-    sources = _add_inputs(g, p, v3_path, with_width=False)
+    sources = _add_inputs(g, p, v3_path, with_width=False, dsp_path=dsp_path)
     ear_mix = {"l": "mix_l", "r": "mix_r"}
     for name in ear_mix.values():
         ctrl = {}
@@ -246,11 +255,12 @@ def build_headphone_graph(p: Profile, hrir_path: str, v3_path: str = "") -> Grap
     return g
 
 
-def build_graph(p: Profile, hrir_path: str = "", v3_path: str = "") -> Graph:
-    """``v3_path`` is the Virtual 3D kernel file; without it Virtual 3D is left out."""
+def build_graph(p: Profile, hrir_path: str = "", v3_path: str = "", dsp_path: str = "") -> Graph:
+    """``v3_path`` is the Virtual 3D kernel file and ``dsp_path`` the sound
+    modes plugin; without one, its stage is left out."""
     if p.mode == MODE_HEADPHONES:
-        return build_headphone_graph(p, hrir_path, v3_path)
-    return build_speaker_graph(p, v3_path)
+        return build_headphone_graph(p, hrir_path, v3_path, dsp_path)
+    return build_speaker_graph(p, v3_path, dsp_path)
 
 
 def total_eq_response(bands: list[EqBand], freqs, rate: float = 48000.0):

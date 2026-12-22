@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Callable
-
 from gi.repository import Adw, Gtk
 
 from ...model import MODE_HEADPHONES
@@ -92,37 +90,6 @@ class Virtual3DPage(Page):
         # The listening mode is set on another page; catch up when shown.
         self.connect("map", lambda *_a: self.after_change())
         self.refresh()
-
-    # ---- rows ----------------------------------------------------------------
-
-    def slider(self, title: str, subtitle: str, get: Callable[[], float],
-               set: Callable[[float], None]) -> Adw.ActionRow:
-        """A 0–100 % slider row; the value is stored as 0–1."""
-        row = Adw.ActionRow(title=title, subtitle=subtitle)
-        adj = Gtk.Adjustment(lower=0, upper=100, step_increment=1, page_increment=10)
-        scale = Gtk.Scale(adjustment=adj, draw_value=False, hexpand=True, valign=Gtk.Align.CENTER)
-        scale.set_size_request(200, -1)
-        for mark in (0, 50, 100):
-            scale.add_mark(mark, Gtk.PositionType.BOTTOM, None)
-        value = Gtk.Label(width_chars=5, xalign=1)
-        value.add_css_class("numeric")
-        value.add_css_class("dim-label")
-        row.add_suffix(scale)
-        row.add_suffix(value)
-
-        def changed(a) -> None:
-            value.set_label(f"{a.get_value():.0f} %")
-            self._commit(set, round(a.get_value()) / 100)
-
-        adj.connect("value-changed", changed)
-
-        def sync() -> None:
-            adj.set_value(round(get() * 100))
-            value.set_label(f"{adj.get_value():.0f} %")
-
-        self._syncs.append(sync)
-        sync()
-        return row
 
     # ---- presets ---------------------------------------------------------------
 
