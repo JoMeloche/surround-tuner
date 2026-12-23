@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2 (2026-12-23)
 
 ### New
 - **No more pause** when you change the crossover frequency or switch Virtual 3D on or off.
