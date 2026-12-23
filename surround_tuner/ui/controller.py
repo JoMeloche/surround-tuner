@@ -40,6 +40,7 @@ class Controller:
         self._profile_listeners: list[Callable[[], None]] = []
         self._store_listeners: list[Callable[[], None]] = []
         self._switch_listeners: list[Callable[[SavedProfile, bool], None]] = []
+        self._change_listeners: list[Callable[[], None]] = []
         self._timer = 0
         self._busy = False
         self._pending = False
@@ -67,6 +68,10 @@ class Controller:
         """Called after switching profile, with whether auto-switch did it."""
         self._switch_listeners.append(cb)
 
+    def on_changed(self, cb: Callable[[], None]) -> None:
+        """Called after every edit to the profile."""
+        self._change_listeners.append(cb)
+
     # ---- profile changes --------------------------------------------------
 
     def changed(self) -> None:
@@ -74,6 +79,8 @@ class Controller:
         if self._timer:
             GLib.source_remove(self._timer)
         self._timer = GLib.timeout_add(DEBOUNCE_MS, self._flush)
+        for cb in self._change_listeners:
+            cb()
 
     def replace_profile(self, profile: Profile) -> None:
         self.profile = profile

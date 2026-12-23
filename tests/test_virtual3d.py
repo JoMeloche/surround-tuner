@@ -74,7 +74,9 @@ def test_kernel_file_is_cached(tmp_path):
 def test_off_by_default_and_without_kernels():
     p = _profile()
     assert not p.virtual3d.enabled
-    assert not any(n["name"].startswith("v3_") for n in build_graph(p, "", "/tmp/v3.wav").nodes)
+    # Off: the stage is there, but faded out.
+    assert build_graph(p, "", "/tmp/v3.wav").controls()["v3_on:Add"] == 0
+    assert build_graph(_v3_profile(), "", "/tmp/v3.wav").controls()["v3_on:Add"] == 1
     # Enabled but no kernel file: leave it out rather than build a broken graph.
     p.virtual3d.enabled = True
     assert not any(n["name"].startswith("v3_") for n in build_graph(p).nodes)
@@ -112,9 +114,10 @@ def test_virtual3d_amounts_are_live_controls():
     assert abs(c["v3_fc:Gain 1"] - 0.4) < 1e-9
     assert abs(c["v3_fc:Gain 2"] - 0.6) < 1e-9
     assert c["v3_hs_fl:Gain 2"] == 0.2
-    # Turning it off changes the shape (restart).
+    # Switching it off is live too; another elevation is another kernel file.
     p.virtual3d.enabled = False
-    assert _structure_key(p, build_graph(p, "", "/tmp/v3.wav")) != key
+    assert _structure_key(p, build_graph(p, "", "/tmp/v3.wav")) == key
+    assert _structure_key(p, build_graph(p, "", "/tmp/v3-60.wav")) != key
 
 
 def test_headphones_get_height_but_no_width():

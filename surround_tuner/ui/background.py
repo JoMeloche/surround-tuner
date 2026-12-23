@@ -9,6 +9,7 @@ from gi.repository import Gio, GLib
 
 from .. import agent, paths
 from ..session import Session
+from . import autostart
 from .controller import Controller
 
 
@@ -47,7 +48,9 @@ class Background:
     def _ask_portal(self) -> None:
         """Tell the desktop that this Flatpak may run without a window, so it
         doesn't offer to stop it."""
-        if not paths.in_flatpak():
+        # With "Show in tray at login" on, the desktop has agreed already, and
+        # asking again without autostart would remove that login entry.
+        if not paths.in_flatpak() or autostart.is_enabled():
             return
         try:
             bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)

@@ -21,6 +21,8 @@ finish-args:
   # writes its config where the host can read it and starts it through
   # flatpak-spawn --host.
   - --talk-name=org.freedesktop.Flatpak
+  # Tray icon.
+  - --talk-name=org.kde.StatusNotifierWatcher
   - --filesystem=xdg-config/surround-tuner:create
   - --filesystem=xdg-config/pipewire:create
   - --filesystem=xdg-config/systemd:create

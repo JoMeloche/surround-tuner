@@ -96,6 +96,8 @@ class RoomData:
     channels: dict[str, ChannelData] = field(default_factory=dict)
     positions: int = 0
     measured_at: str = ""
+    # Whether every position was measured with a microphone calibration.
+    calibrated: bool = False
 
     def save(self, path: Path | None = None) -> None:
         path = path or paths.measurement_path()
@@ -104,6 +106,7 @@ class RoomData:
             "grid": [round(float(f), 3) for f in GRID],
             "positions": self.positions,
             "measured_at": self.measured_at,
+            "calibrated": self.calibrated,
             "channels": {
                 ch: {"arrival_s": c.arrival_s, "level_db": c.level_db, "snr_db": c.snr_db,
                      "responses": [[round(float(v), 2) for v in r] for r in c.responses]}
@@ -121,7 +124,8 @@ class RoomData:
                 return None
             chans = {ch: ChannelData(c["arrival_s"], c["level_db"], c["snr_db"], c["responses"])
                      for ch, c in data["channels"].items()}
-            return cls(chans, data.get("positions", 1), data.get("measured_at", ""))
+            return cls(chans, data.get("positions", 1), data.get("measured_at", ""),
+                       bool(data.get("calibrated", False)))
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
@@ -131,11 +135,13 @@ def _level_band(channel: str) -> tuple[float, float]:
 
 
 def add_results(room: RoomData | None, results: list[sweep.ChannelResult], calibration: np.ndarray,
-                main_position: bool) -> RoomData:
+                main_position: bool, calibrated: bool = False) -> RoomData:
     """Merge one recording's results. The first (main) position sets levels
     and distances; later positions only add to the averaged responses."""
     if room is None or main_position:
-        room = RoomData()
+        room = RoomData(calibrated=calibrated)
+    else:
+        room.calibrated = room.calibrated and calibrated
     for r in results:
         smoothed = sweep.smooth(r.freqs, r.response_db, GRID, fraction=6.0) - calibration
         level = sweep.band_level(GRID, smoothed, *_level_band(r.channel))
@@ -149,7 +155,8 @@ def add_results(room: RoomData | None, results: list[sweep.ChannelResult], calib
 
 # ---- turning measurements into settings ------------------------------------------------
 
-def fit_options(profile: Profile, channel: str, has_speaker_eq: bool | None = None) -> eqfit.FitOptions:
+def fit_options(profile: Profile, channel: str, has_speaker_eq: bool | None = None,
+                calibrated: bool = False) -> eqfit.FitOptions:
     rc = profile.room
     xover = profile.bass.crossover_hz
     spk = profile.speakers[channel]
@@ -157,14 +164,69 @@ def fit_options(profile: Profile, channel: str, has_speaker_eq: bool | None = No
         return eqfit.FitOptions(f_lo=20.0, f_hi=min(250.0, xover * 1.6), max_bands=min(6, rc.max_bands),
                                 max_boost_db=rc.max_boost_db)
     small = profile.bass.enabled and not spk.large
-    f_lo = xover * 0.7 if small else 30.0
+    # Below the crossover a small speaker gets no signal, and its natural
+    # roll-off there is not something to correct.
+    f_lo = xover if small else 30.0
     f_hi = rc.max_freq_hz
     if spk.speaker_eq if has_speaker_eq is None else has_speaker_eq:
         # Auto EQ already corrects the speaker itself; above the handover the
         # room correction leaves it alone.
         f_hi = min(f_hi, rc.handover_hz)
+    elif not calibrated:
+        # An uncalibrated microphone (a USB voice mic, say) colours the
+        # mids and treble by several dB, the same for every speaker, and
+        # the fit would "correct" the mic. Below the handover the room
+        # dominates and the mic is close enough to flat.
+        f_hi = min(f_hi, rc.handover_hz)
     f_hi = max(f_hi, f_lo * 2)
-    return eqfit.FitOptions(f_lo=f_lo, f_hi=f_hi, max_bands=rc.max_bands, max_boost_db=rc.max_boost_db)
+    return eqfit.FitOptions(f_lo=f_lo, f_hi=f_hi, max_bands=rc.max_bands, max_boost_db=rc.max_boost_db,
+                            max_q_high=ROOM_MAX_Q_HIGH, high_from_hz=TRANSITION_HZ)
+
+
+# Below about 300 Hz a room has a few strong, narrow modes that sound the same
+# all over the sofa and are worth cutting precisely. Above it, the response
+# at the seat is a dense comb of reflections that changes every few
+# centimetres, so room correction follows the broad trend only.
+TRANSITION_HZ = 300.0
+ROOM_MAX_Q_HIGH = 3.0
+
+
+def fit_view(response_db: np.ndarray) -> np.ndarray:
+    """The response the room EQ is fitted to: as measured (1/6 octave) in the
+    bass, easing to 1/3-octave smoothing by twice the transition frequency."""
+    wider = sweep.smooth(GRID, response_db, GRID, fraction=6.0)
+    w = np.clip(np.log2(GRID / TRANSITION_HZ), 0.0, 1.0)
+    return (1 - w) * response_db + w * wider
+
+
+# Crossovers an AV receiver typically offers; suggestions snap to these.
+CROSSOVER_STEPS = (60.0, 80.0, 100.0, 120.0, 150.0, 180.0, 200.0, 250.0)
+
+
+def roll_off_hz(response_db: np.ndarray, drop_db: float = 10.0) -> float:
+    """Where a speaker's bass has fallen ``drop_db`` below its midrange
+    (250 Hz to 1 kHz), searching down from 500 Hz. Smoothed to 1/3 octave
+    so a single room dip doesn't count as the roll-off."""
+    r = sweep.smooth(GRID, response_db, GRID, fraction=3.0)
+    ref = float(np.median(r[(GRID >= 250) & (GRID <= 1000)]))
+    i = int(np.argmin(np.abs(GRID - 500)))
+    while i > 0 and r[i - 1] >= ref - drop_db:
+        i -= 1
+    return float(GRID[i])
+
+
+def suggested_crossover(profile: Profile, room: RoomData | None) -> float | None:
+    """A crossover that hands the subwoofer the bass your small speakers
+    can't play, from where they measured 10 dB down. None when bass
+    management is off or the measurement can't tell."""
+    good = usable(room)
+    if not profile.bass.enabled or "LFE" not in good:
+        return None
+    small = [ch for ch in good if ch != "LFE" and not profile.speakers[ch].large]
+    if not small:
+        return None
+    f = float(np.median([roll_off_hz(good[ch].average()) for ch in small]))
+    return min(CROSSOVER_STEPS, key=lambda s: abs(np.log(s / f)))
 
 
 @dataclass
@@ -193,8 +255,8 @@ def correction_for(profile: Profile, room: RoomData, channel: str,
     measured = data.average() - data.level_db
     with_speaker = measured + speaker_eq_db(spk_eq)
     target = eqfit.target_curve(GRID, "flat" if channel == "LFE" else profile.room.target)
-    opt = fit_options(profile, channel, bool(spk_eq))
-    bands = eqfit.fit(GRID, with_speaker, target, opt)
+    opt = fit_options(profile, channel, bool(spk_eq), room.calibrated)
+    bands = eqfit.fit(GRID, fit_view(with_speaker) if channel != "LFE" else with_speaker, target, opt)
     corrected = eqfit.predicted(GRID, with_speaker, bands)
     return Correction(measured, with_speaker, target, bands, corrected, opt.f_hi)
 

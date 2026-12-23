@@ -40,7 +40,7 @@ class Virtual3DPage(Page):
         self.add(top)
 
         main = Adw.PreferencesGroup()
-        self.enable_row = self.switch("Virtual 3D", "Turning it on or off restarts the audio for a moment",
+        self.enable_row = self.switch("Virtual 3D", "",
                                       lambda: v().enabled, lambda x: setattr(v(), "enabled", x))
         main.add(self.enable_row)
         self.preset_row = Adw.ComboRow(title="Preset", subtitle="A starting point; adjust below",

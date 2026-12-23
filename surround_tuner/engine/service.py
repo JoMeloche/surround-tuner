@@ -27,12 +27,13 @@ from ..dsp import hrir
 from ..dsp import virtual3d as v3_kernels
 from ..model import MODE_HEADPHONES, Profile
 from . import devices, dynamics, host
-from .graph import Graph, build_graph
+from .graph import Graph, build_graph, crossover_steps
 from .pcm import PcmDecoder
 from .pwconfig import INPUT_CAPTURE_NAME, SINK_NAME, engine_config, upmix_dropin, uses_input
 
 TONE_SECONDS = 2.0
 START_TIMEOUT_S = 6.0
+FADE_S = 0.15  # a fade in the graph is over by then
 
 UNIT_NAME = "surround-tuner-engine.service"
 
@@ -158,8 +159,6 @@ class Engine:
         return str(hrir.ensure_builtin(paths.hrir_dir() / "builtin.wav", profile.headphones.room))
 
     def virtual3d_path(self, profile: Profile) -> str:
-        if not profile.virtual3d.enabled:
-            return ""
         return str(v3_kernels.ensure_kernels(paths.virtual3d_dir(), profile.virtual3d.elevation_deg))
 
     @property
@@ -193,7 +192,7 @@ class Engine:
         if structure == self._structure and self.is_running():
             # After an app restart we don't know the running values, so send all.
             changed = {k: v for k, v in controls.items() if self._controls.get(k) != v}
-            if not changed or self.set_controls(changed):
+            if not changed or self._send_steps(crossover_steps(changed)):
                 self._controls = controls
                 return ApplyResult("live")
 
@@ -212,6 +211,14 @@ class Engine:
             self._save_state()
             return ApplyResult("restarted")
         return ApplyResult("error", msg)
+
+    def _send_steps(self, steps: list[dict[str, float]]) -> bool:
+        for i, step in enumerate(steps):
+            if i:
+                time.sleep(FADE_S)
+            if not self.set_controls(step):
+                return False
+        return True
 
     def set_controls(self, controls: dict[str, float]) -> bool:
         node_id = devices.find_node_id(SINK_NAME)

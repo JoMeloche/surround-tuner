@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **No more pause** when you change the crossover frequency or switch Virtual 3D on or off.
+- **Tray icon.** Closing the window now keeps Surround Tuner in the system tray. Click the icon to open the window, or use its menu to turn processing, Virtual 3D or night mode on and off. "Show in tray at login" starts it hidden in the tray when you log in. On GNOME, the tray needs the AppIndicator extension; without a tray, closing the window quits the app as before.
+
+### Fixed
+- **Room correction no longer cuts everything.** The fit lined the measurement up with the target by its average, and a small speaker's roll-off (or a deep dip) dragged that average down, so the rest of the response looked too loud and got broad cuts of up to 12 dB. It now lines up on the part of the response the EQ can actually correct.
+- Room correction for small speakers starts at the crossover instead of below it, where they get no signal anyway.
+- Room correction no longer stacks bands to get round its limits: "Maximum boost" now limits the total boost, not each band, and bands no longer fight each other (a deep cut with boosts on its flanks). Corrections use fewer, gentler bands for the same accuracy.
+- Re-fitting is about 4× faster, so changing a correction setting no longer stalls the window.
+
+### Changed
+- **Without a mic calibration, room correction stays below the handover frequency** (500 Hz by default). An uncalibrated mic colours the mids and treble by several dB, the same on every speaker, and room correction used to "correct" the mic. Each measurement now records whether it was calibrated; older measurements count as uncalibrated.
+- **Room correction follows only the broad trend above 300 Hz.** There the response at your seat is a comb of reflections that changes every few centimetres, so the fit uses 1/3-octave smoothing and broad bands (Q up to 3). Below 300 Hz it still cuts room modes precisely.
+- **Crossover suggestion.** After measuring, the Room correction page suggests a crossover from where your speakers' bass falls away, with a button to use it.
+- The Room correction page shows each speaker's correction range, and suggests measuring more positions when there is only one.
+
 ## 0.3.1 (2026-12-22)
 
 ### Fixed

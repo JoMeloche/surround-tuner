@@ -96,7 +96,9 @@ flatpak run org.flatpak.Builder --user --install --force-clean \
 10. **Profiles** (optional): press **New profile** for each thing you do, and choose the app or TV input that starts it. See [Profiles and phone remote](docs/profiles-and-remote.md).
 11. **Microphone** (optional): turn on **Microphone cleanup** and pick your microphone. Every app then records from **Surround Tuner Microphone**. Use **Record a test** to hear it with and without cleanup.
 
-Changes apply instantly and are saved in the profile you're using. The processing keeps running when you close the window, and starts again when you log in. Turn it off with the switch on the Overview page.
+Changes apply instantly and are saved in the profile you're using. The processing keeps running when you close the window, and starts again when you log in. Turn it off with the switch on the Overview page or from the tray icon.
+
+Closing the window leaves an icon in the system tray (on GNOME this needs the AppIndicator extension). Its menu turns processing, Virtual 3D and night mode on or off, and **Show in tray at login** starts the app there when you log in. **Quit** removes the icon; the sound processing keeps running.
 
 ## How it works
 

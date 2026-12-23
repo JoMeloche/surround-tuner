@@ -109,6 +109,18 @@ class RoomPage(Page):
         self.summary = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, margin_top=12)
         self.summary.add_css_class("boxed-list")
         self.results.add(self.summary)
+        # Shown when the measurement says the crossover is too low (or high)
+        # for these speakers.
+        self.xover_row = Adw.ActionRow(title="Crossover", margin_top=12)
+        self.xover_row.add_css_class("property")
+        self.xover_btn = Gtk.Button(valign=Gtk.Align.CENTER)
+        self.xover_btn.add_css_class("suggested-action")
+        self.xover_btn.connect("clicked", lambda _b: self._use_crossover())
+        self.xover_row.add_suffix(self.xover_btn)
+        self.xover_box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.xover_box.add_css_class("boxed-list")
+        self.xover_box.append(self.xover_row)
+        self.results.add(self.xover_box)
         self.add(self.results)
 
         tune = self.tune = Adw.PreferencesGroup(title="Correction settings",
@@ -219,7 +231,8 @@ class RoomPage(Page):
             try:
                 cal = measure.load_calibration(snapshot.room.mic_calibration)
                 results = m.run(snapshot, source, channels)
-                room = measure.add_results(None if main else self.room, results, cal, main)
+                room = measure.add_results(None if main else self.room, results, cal, main,
+                                           calibrated=bool(snapshot.room.mic_calibration))
                 room.save()
                 GLib.idle_add(self._finished, room, None)
             except Exception as exc:  # shown to the user
@@ -272,10 +285,15 @@ class RoomPage(Page):
         self.more_btn.set_sensitive(has)
         if not has:
             return
-        self.results.set_description(
-            f"Measured {self.room.measured_at}, {self.room.positions} position"
-            f"{'s' if self.room.positions != 1 else ''}."
-        )
+        desc = (f"Measured {self.room.measured_at}, {self.room.positions} position"
+                f"{'s' if self.room.positions != 1 else ''}.")
+        if self.room.positions == 1:
+            desc += " Add 2 or 3 more positions around your seat for a correction that holds up off-centre."
+        if not self.room.calibrated:
+            desc += (f" Measured without a mic calibration, so room EQ stays below "
+                     f"{self.profile.room.handover_hz:.0f} Hz, where the room matters most and the mic's "
+                     f"own colour least.")
+        self.results.set_description(desc)
         chans = list(self.room.channels)
         self.channel_row.set_model(Gtk.StringList.new([CHANNEL_LABELS[c] for c in chans]))
         if self.channel in chans:
@@ -288,14 +306,47 @@ class RoomPage(Page):
             if d.snr_db < measure.MIN_SNR_DB:
                 sub = f"Not used: the mic barely heard it ({d.snr_db:.0f} dB above noise)"
             else:
+                opt = measure.fit_options(self.profile, ch, calibrated=self.room.calibrated)
                 sub = (f"Level {spk.level_db:+.1f} dB · {spk.distance_m:.2f} m · "
-                       f"{len(spk.room_eq)} room EQ band{'s' if len(spk.room_eq) != 1 else ''}")
+                       f"{len(spk.room_eq)} room EQ band{'s' if len(spk.room_eq) != 1 else ''} "
+                       f"{opt.f_lo:.0f}–{opt.f_hi:.0f} Hz")
                 if spk.speaker_eq:
-                    sub += (f" below {self.profile.room.handover_hz:.0f} Hz, on top of Auto EQ "
-                            f"({len(spk.speaker_eq)} bands)")
+                    sub += f", on top of Auto EQ ({len(spk.speaker_eq)} bands)"
             row = Adw.ActionRow(title=CHANNEL_LABELS[ch], subtitle=sub)
             self.summary.append(row)
+        self._show_crossover()
         self._draw_curve()
+
+    def _suggested_crossover(self) -> float | None:
+        s = measure.suggested_crossover(self.profile, self.room)
+        current = self.profile.bass.crossover_hz
+        # Only worth suggesting when it is a real step away.
+        return s if s is not None and abs(np.log2(s / current)) > 0.2 else None
+
+    def _show_crossover(self) -> None:
+        s = self._suggested_crossover()
+        self.xover_box.set_visible(s is not None)
+        if s is None:
+            return
+        current = self.profile.bass.crossover_hz
+        lower = s > current
+        effect = ("the range between them is thin: nothing plays it fully" if lower
+                  else "the subwoofer plays bass your speakers could handle")
+        self.xover_row.set_subtitle(
+            f"Your speakers fall away below about {s:.0f} Hz, so with the crossover at {current:.0f} Hz {effect}. "
+            f"Suggested: {s:.0f} Hz.")
+        self.xover_btn.set_label(f"Use {s:.0f} Hz")
+
+    def _use_crossover(self) -> None:
+        s = self._suggested_crossover()
+        if s is None:
+            return
+        self.profile.bass.crossover_hz = s
+        # Room EQ for small speakers starts at the crossover, so re-fit.
+        measure.refit_room_eq(self.profile, self.room)
+        self.ctl.changed()
+        self.refresh()
+        self.get_root().toast(f"Crossover set to {s:.0f} Hz and room correction re-fitted")
 
     def _draw_curve(self) -> None:
         if not self.room or self.channel not in self.room.channels:

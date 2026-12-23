@@ -41,6 +41,11 @@ def remote_path() -> Path:
     return app_dir() / "remote.json"
 
 
+def app_settings_path() -> Path:
+    """Settings of the app itself, not of the sound."""
+    return app_dir() / "app.json"
+
+
 def engine_conf_path() -> Path:
     return app_dir() / "engine.conf"
 
